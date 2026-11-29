@@ -5,6 +5,7 @@ import { Input } from '~/components/motion/input'
 
 interface Props {
   member: { id: string; name: string; bio: string }
+  following: 'approved' | 'pending' | null
   own: boolean
   stats: { videos: number; views: number; likes: number }
   videos: { id: string; title: string; published: boolean; thumbnail: string | null }[]
@@ -15,9 +16,18 @@ interface Props {
 const buttonClass =
   'h-auto rounded-none border-2 border-black bg-yellow-300 px-4 py-2 font-bold text-black hover:bg-yellow-400'
 
-export default function MemberProfile({ member, own, stats, videos, page, lastPage }: Props) {
+export default function MemberProfile({
+  member,
+  own,
+  following,
+  stats,
+  videos,
+  page,
+  lastPage,
+}: Props) {
   const [editing, setEditing] = useState(false)
   const form = useForm({ displayName: member.name, bio: member.bio })
+  const follow = useForm({})
   const path = own ? '/profile' : '/members/' + member.id
   return (
     <>
@@ -46,6 +56,31 @@ export default function MemberProfile({ member, own, stats, videos, page, lastPa
                 </div>
               ))}
             </dl>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link className="font-bold underline" href={'/members/' + member.id + '/followers'}>
+                Abonnés
+              </Link>
+              <Link className="font-bold underline" href={'/members/' + member.id + '/following'}>
+                Abonnements
+              </Link>
+              {!own && (
+                <Button
+                  className={buttonClass}
+                  disabled={follow.processing}
+                  onClick={() => {
+                    const endpoint = '/members/' + member.id + '/follow'
+                    if (following) follow.delete(endpoint, { preserveScroll: true })
+                    else follow.post(endpoint, { preserveScroll: true })
+                  }}
+                >
+                  {following === 'pending'
+                    ? 'Annuler la demande'
+                    : following
+                      ? 'Ne plus suivre'
+                      : 'Suivre'}
+                </Button>
+              )}
+            </div>
             {own && !editing && (
               <Button className={buttonClass} onClick={() => setEditing(true)}>
                 Modifier mon profil

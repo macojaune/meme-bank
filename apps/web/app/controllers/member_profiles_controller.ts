@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import db from '@adonisjs/lucid/services/db'
 import vine from '@vinejs/vine'
 import User from '#models/user'
+import UserFollower from '#models/user_follower'
 import UserProfile from '#models/user_profile'
 import Video from '#models/video'
 import { videoAssetUrl } from '#utils/url_helper'
@@ -22,10 +23,16 @@ export default class MemberProfilesController {
     if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return response.badRequest()
     const videos = Video.query().where('user_id', member.id)
     if (!own) videos.where('is_published', true)
-    const [profile, totals, uploads] = await Promise.all([
+    const [profile, totals, uploads, relationship] = await Promise.all([
       UserProfile.findBy('userId', member.id),
       videos.clone().sum('view_count as views').sum('like_count as likes').first(),
       videos.orderBy('created_at', 'desc').orderBy('id', 'desc').paginate(page, 20),
+      own
+        ? null
+        : UserFollower.query()
+            .where('follower_id', auth.user!.id)
+            .where('following_id', member.id)
+            .first(),
     ])
     response.header('Cache-Control', 'private, no-store')
     return inertia.render('member_profile', {
@@ -35,19 +42,18 @@ export default class MemberProfilesController {
         bio: profile?.bio ?? '',
       },
       own,
+      following: relationship ? (relationship.isApproved ? 'approved' : 'pending') : null,
       stats: {
         videos: uploads.total,
         views: Number(totals?.$extras.views ?? 0),
         likes: Number(totals?.$extras.likes ?? 0),
       },
-      videos: uploads
-        .all()
-        .map((v) => ({
-          id: v.id,
-          title: v.title,
-          published: v.isPublished,
-          thumbnail: videoAssetUrl(v, 'thumbnail'),
-        })),
+      videos: uploads.all().map((v) => ({
+        id: v.id,
+        title: v.title,
+        published: v.isPublished,
+        thumbnail: videoAssetUrl(v, 'thumbnail'),
+      })),
       page,
       lastPage: uploads.lastPage,
     })
