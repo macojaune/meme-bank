@@ -127,6 +127,42 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.equal(noCategoryCreation.status, 403)
   })
 
+  test('members can write comments on visible videos and only change their own', async ({
+    assert,
+  }) => {
+    const endpoint = `/api/v1/videos/${ownedVideo.id}/comments`
+    const privateEndpoint = `/api/v1/videos/${privateVideo.id}/comments`
+    const anonymous = new Session()
+    assert.equal((await anonymous.request(endpoint)).status, 401)
+    assert.equal((await member.request(privateEndpoint)).status, 404)
+    assert.equal((await member.request(privateEndpoint, 'POST', { content: 'Privé' })).status, 404)
+    assert.equal((await member.request(endpoint, 'POST', { content: ' ' })).status, 422)
+    assert.equal(
+      (await member.request(endpoint, 'POST', { content: 'Sans CSRF' }, false)).status,
+      419
+    )
+    const posted = await member.request(endpoint, 'POST', { content: ' Un commentaire ' })
+    assert.equal(posted.status, 201, await posted.clone().text())
+    const comment = (await posted.json()) as { id: string; content: string }
+    assert.equal(comment.content, 'Un commentaire')
+    const listed = await owner.request(endpoint)
+    const list = (await listed.json()) as { comments: { id: string; isMine: boolean }[] }
+    assert.equal(list.comments[0].id, comment.id)
+    assert.isFalse(list.comments[0].isMine)
+    const url = endpoint + '/' + comment.id
+    assert.equal((await owner.request(url, 'PATCH', { content: 'Autre membre' })).status, 404)
+    assert.equal((await owner.request(url, 'DELETE', {})).status, 404)
+    assert.equal((await member.request(url, 'PATCH', { content: 'Corrigé' })).status, 204)
+    const reread = await member.request(endpoint)
+    assert.equal(
+      ((await reread.json()) as { comments: { content: string }[] }).comments[0].content,
+      'Corrigé'
+    )
+    assert.equal((await member.request(url, 'DELETE', {})).status, 204)
+    const after = await member.request(endpoint)
+    assert.deepEqual(((await after.json()) as { comments: unknown[] }).comments, [])
+  })
+
   test('keeps existing notes, creates and reuses categories, and persists edits after reread', async ({
     assert,
   }) => {

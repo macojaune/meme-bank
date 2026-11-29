@@ -1,0 +1,96 @@
+import type { HttpContext } from '@adonisjs/core/http'
+import vine from '@vinejs/vine'
+import Comment from '#models/comment'
+import Video from '#models/video'
+import UserSetting from '#models/user_setting'
+import { canViewVideo } from '#services/video_access'
+
+const validateContent = vine.compile(
+  vine.object({
+    content: vine
+      .string()
+      .trim()
+      .minLength(1)
+      .maxLength(2000)
+      .regex(/^[^\u0000]+$/u),
+  })
+)
+
+async function visibleVideo(ctx: HttpContext) {
+  const video = await Video.find(ctx.params.id)
+  return video && canViewVideo(video, ctx.auth.user!.id) ? video : null
+}
+
+async function commentsOpen(video: Video) {
+  return (await UserSetting.findBy('userId', video.userId))?.allowComments !== false
+}
+
+function present(comment: Comment, userId: string) {
+  return {
+    id: comment.id,
+    content: comment.content,
+    author: comment.user?.fullName || 'Membre',
+    isMine: comment.userId === userId,
+  }
+}
+
+export default class VideoCommentsController {
+  async index(ctx: HttpContext) {
+    const video = await visibleVideo(ctx)
+    if (!video) return ctx.response.notFound()
+    const page = Number(ctx.request.input('page', 1))
+    if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return ctx.response.badRequest()
+    const rows = await Comment.query()
+      .where('video_id', video.id)
+      .where('is_hidden', false)
+      .preload('user', (query) => query.select('id', 'full_name'))
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
+      .paginate(page, 20)
+    return {
+      comments: rows.all().map((row) => present(row, ctx.auth.user!.id)),
+      page,
+      lastPage: rows.lastPage,
+      canPost: await commentsOpen(video),
+    }
+  }
+
+  async store(ctx: HttpContext) {
+    const video = await visibleVideo(ctx)
+    if (!video) return ctx.response.notFound()
+    if (!(await commentsOpen(video))) return ctx.response.forbidden()
+    const { content } = await ctx.request.validateUsing(validateContent)
+    const comment = await Comment.create({ videoId: video.id, userId: ctx.auth.user!.id, content })
+    await comment.load('user', (query) => query.select('id', 'full_name'))
+    return ctx.response.created(present(comment, ctx.auth.user!.id))
+  }
+
+  private async ownComment(ctx: HttpContext) {
+    const video = await visibleVideo(ctx)
+    if (!video) return null
+    return Comment.query()
+      .where('id', ctx.params.commentId)
+      .where('video_id', video.id)
+      .where('user_id', ctx.auth.user!.id)
+      .where('is_hidden', false)
+      .first()
+  }
+
+  async update(ctx: HttpContext) {
+    const comment = await this.ownComment(ctx)
+    if (!comment) return ctx.response.notFound()
+    const { content } = await ctx.request.validateUsing(validateContent)
+    comment.content = content
+    await comment.save()
+    return ctx.response.noContent()
+  }
+
+  async destroy(ctx: HttpContext) {
+    const comment = await this.ownComment(ctx)
+    if (!comment) return ctx.response.notFound()
+    // Preserve other members' replies if the comment has children.
+    comment.merge({ content: '', isHidden: true })
+    await comment.save()
+    return ctx.response.noContent()
+  }
+}
