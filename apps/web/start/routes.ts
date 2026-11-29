@@ -19,6 +19,17 @@ transmit.registerRoutes((route) => route.use(middleware.apiAuth()))
 
 router.get('/health', async ({ response }) => response.ok({ status: 'ok' }))
 
+// Preserve a member's shared destination across sign-in. The UUID matcher limits
+// the session value to a video identifier; the details endpoint enforces visibility.
+router.get('/m/:id', async ({ auth, params, response, session }) => {
+  response.header('Cache-Control', 'private, no-store')
+  if (!(await auth.check())) {
+    session.put('sharedVideo', params.id)
+    return response.redirect('/login')
+  }
+  return response.redirect('/gallery?video=' + params.id)
+}).where('id', router.matchers.uuid())
+
 // Public launch landing with a read-only preview of published content.
 router.get('/', async ({ inertia, auth, response }) => {
   response.header('Cache-Control', 'private, no-store')

@@ -92,6 +92,26 @@ export default function Gallery({ videos, userId, likedVideoIds, auth }: Gallery
   const [loading, setLoading] = useState(false)
   const [isSearching, setIsSearching] = useState(false)
   const [selectedVideo, setSelectedVideo] = useState<Video | null>(null)
+  const [sharedError, setSharedError] = useState('')
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const sharedId = url.searchParams.get('video')
+    if (!sharedId) return
+    const controller = new AbortController()
+    async function openShared() {
+      const res = await fetch('/api/v1/videos/' + encodeURIComponent(sharedId!) + '/details', {
+        signal: controller.signal, headers: { Accept: 'application/json' },
+      })
+      if (!res.ok) throw new Error()
+      const details = await res.json()
+      if (!controller.signal.aborted) setSelectedVideo(details.video)
+    }
+    openShared().catch(() => {
+      if (!controller.signal.aborted) setSharedError('Cette vidéo est indisponible.')
+    })
+    return () => controller.abort()
+  }, [])
+
   const [showUserMenu, setShowUserMenu] = useState(false)
   const observerRef = useRef<HTMLDivElement>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -442,6 +462,7 @@ export default function Gallery({ videos, userId, likedVideoIds, auth }: Gallery
 
         {/* MAIN CONTENT */}
         <main className="max-w-full mx-auto px-4 py-6">
+          {sharedError && <p role="alert" className="mb-4 border-2 border-black bg-yellow-100 p-3 font-bold">{sharedError}</p>}
           {/* Loading indicator */}
           {isSearching && videoList.length > 0 && (
             <div className="mb-4 flex items-center gap-2 text-sm font-bold">
@@ -508,7 +529,14 @@ export default function Gallery({ videos, userId, likedVideoIds, auth }: Gallery
             if (target) void handleVideoClick(target)
           }}
           userId={userId}
-          onClose={() => setSelectedVideo(null)}
+          onClose={() => {
+            setSelectedVideo(null)
+            const url = new URL(window.location.href)
+            if (url.searchParams.has('video')) {
+              url.searchParams.delete('video')
+              window.history.replaceState(window.history.state, '', url)
+            }
+          }}
           onDelete={handleDeleteVideo}
           onPersonClick={handlePersonClick}
           onDetailsChange={({ id, title, persons, region }) => {
