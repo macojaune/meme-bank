@@ -16,8 +16,20 @@ const authPayload = { title: 'Titre corrigé', personIds: [], newPeople: [], cat
 class Session {
   private cookies = new Map<string, string>()
 
-  async request(path: string, method = 'GET', payload?: object, csrf = true) {
+  private inertiaVersion?: string
+
+  async request(
+    path: string,
+    method = 'GET',
+    payload?: object,
+    csrf = true,
+    inertia = false
+  ): Promise<Response> {
     const headers = new Headers({ accept: 'application/json' })
+    if (inertia) {
+      headers.set('x-inertia', 'true')
+      if (this.inertiaVersion) headers.set('x-inertia-version', this.inertiaVersion)
+    }
     headers.set('cookie', [...this.cookies].map(([key, value]) => `${key}=${value}`).join('; '))
     if (payload) {
       headers.set('content-type', 'application/json')
@@ -36,6 +48,11 @@ class Session {
       const pair = cookie.split(';', 1)[0]
       const separator = pair.indexOf('=')
       this.cookies.set(pair.slice(0, separator), pair.slice(separator + 1))
+    }
+    if (inertia && !this.inertiaVersion && response.status === 409) {
+      this.inertiaVersion = ((await response.json()) as { version: string }).version
+      if (!this.inertiaVersion) throw new Error('Missing Inertia version')
+      return this.request(path, method, payload, csrf, true)
     }
     return response
   }
@@ -294,5 +311,39 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
       (await recipient.request(share)).headers.get('location'),
       '/gallery?video=' + ownedVideo.id
     )
+  })
+  test('profiles expose only visible videos and only the current member may edit their own profile', async ({
+    assert,
+  }) => {
+    const endpoint = '/members/' + ownedVideo.userId
+    assert.equal((await new Session().request(endpoint)).headers.get('location'), '/login')
+    const edit = await owner.request('/profile', 'PATCH', {
+      displayName: 'Nom affiché',
+      bio: 'Ma bio',
+    })
+    assert.equal(edit.headers.get('location'), '/profile')
+    const otherEdit = await member.request(endpoint, 'PATCH', { displayName: 'Intrus' })
+    assert.equal(otherEdit.status, 404)
+    type Props = {
+      member: { name: string; bio: string; email?: string }
+      own: boolean
+      stats: { videos: number }
+      videos: { id: string }[]
+    }
+    const read = async (session: Session, url: string) => {
+      const res = await session.request(url, 'GET', undefined, true, true)
+      assert.equal(res.status, 200, await res.clone().text())
+      return ((await res.json()) as { props: Props }).props
+    }
+    const mine = await read(owner, '/profile')
+    const theirs = await read(member, endpoint)
+    assert.isTrue(mine.own)
+    assert.isTrue(mine.videos.some((v) => v.id === privateVideo.id))
+    assert.isFalse(theirs.own)
+    assert.isFalse(theirs.videos.some((v) => v.id === privateVideo.id))
+    assert.equal(theirs.member.name, 'Nom affiché')
+    assert.equal(theirs.member.bio, 'Ma bio')
+    assert.notProperty(theirs.member, 'email')
+    assert.isBelow(theirs.stats.videos, mine.stats.videos)
   })
 })

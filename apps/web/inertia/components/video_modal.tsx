@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, type KeyboardEvent } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Scissors, X } from 'lucide-react'
-import { router } from '@inertiajs/react'
+import { Link, router } from '@inertiajs/react'
 import { Button } from '~/components/motion/button/base'
 import { MorphingModal } from '~/components/motion/morphing-modal'
 import VideoDetailsEditor, { type VideoDetails } from './video_details_editor'
@@ -621,6 +621,8 @@ function VideoModalContent({
             <h2 className="mb-3 break-words text-xl leading-tight font-black uppercase md:text-2xl">
               {(details?.title ?? video.title) || 'Sans titre'}
             </h2>
+
+            <Link href={'/members/' + video.userId} className="mb-3 inline-block font-bold underline">Profil du membre qui a ajouté ce mème</Link>
 
             <div className="flex flex-wrap gap-2">
               <span className="px-3 py-1 bg-black text-white font-bold text-sm uppercase whitespace-nowrap">

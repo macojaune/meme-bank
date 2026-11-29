@@ -246,6 +246,10 @@ router
     router.post('/logout', '#controllers/auth_controller.logout')
 
     // Dashboard - with user stats
+    router.get('/profile', '#controllers/member_profiles_controller.show')
+    router.patch('/profile', '#controllers/member_profiles_controller.update')
+    router.get('/members/:id', '#controllers/member_profiles_controller.show').where('id', router.matchers.uuid())
+
     router.get('/dashboard', async ({ inertia, auth }) => {
       const { default: Video } = await import('#models/video')
       const { default: Like } = await import('#models/like')
