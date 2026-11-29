@@ -314,7 +314,8 @@ export default function Dashboard({ auth, stats, videos, likedVideos = [] }: Das
             >
               MEME BANK
             </Link>
-            <div className="flex gap-3 items-center">
+            <div className="flex flex-wrap justify-end gap-2 items-center">
+              <Link href="/profile" className="font-bold uppercase text-sm px-2 py-2 hover:underline">Mon profil</Link>
               <Link
                 href="/gallery"
                 className="font-bold uppercase text-sm px-3 py-2 hover:underline"
