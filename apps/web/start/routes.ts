@@ -246,6 +246,10 @@ router
     router.post('/logout', '#controllers/auth_controller.logout')
 
     // Dashboard - with user stats
+    router.post('/members/:id/follow', '#controllers/member_follows_controller.store').where('id', router.matchers.uuid())
+    router.delete('/members/:id/follow', '#controllers/member_follows_controller.destroy').where('id', router.matchers.uuid())
+    router.get('/members/:id/:kind', '#controllers/member_follows_controller.index').where('id', router.matchers.uuid()).where('kind', /followers|following/)
+
     router.get('/profile', '#controllers/member_profiles_controller.show')
     router.patch('/profile', '#controllers/member_profiles_controller.update')
     router.get('/members/:id', '#controllers/member_profiles_controller.show').where('id', router.matchers.uuid())

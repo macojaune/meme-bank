@@ -346,4 +346,38 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.notProperty(theirs.member, 'email')
     assert.isBelow(theirs.stats.videos, mine.stats.videos)
   })
+
+  test('follow is idempotent, the lists reflect subscriptions and unfollow only affects the actor', async ({
+    assert,
+  }) => {
+    const endpoint = '/members/' + ownedVideo.userId
+    const url = endpoint + '/follow'
+    assert.equal((await owner.request(url, 'POST', {})).status, 400)
+    for (let i = 0; i < 2; i++)
+      assert.equal((await member.request(url, 'POST', {})).headers.get('location'), endpoint)
+    await editor.request(url, 'DELETE', {})
+    const subscribers = async () => {
+      const response = await owner.request(endpoint + '/followers', 'GET', undefined, true, true)
+      assert.equal(response.status, 200)
+      const data = (await response.json()) as { props: { members: { id: string; name: string }[] } }
+      return data.props.members
+    }
+    const rows = await subscribers()
+    assert.lengthOf(rows, 1)
+    const profile = await member.request(
+      '/members/' + rows[0].id + '/following',
+      'GET',
+      undefined,
+      true,
+      true
+    )
+    assert.deepEqual(
+      ((await profile.json()) as { props: { members: { id: string }[] } }).props.members.map(
+        (m) => m.id
+      ),
+      [ownedVideo.userId]
+    )
+    assert.equal((await member.request(url, 'DELETE', {})).headers.get('location'), endpoint)
+    assert.lengthOf(await subscribers(), 0)
+  })
 })
