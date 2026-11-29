@@ -190,6 +190,13 @@ router
       .get('/remixes/:id', '#controllers/video_remixes_controller.show')
       .where('id', router.matchers.uuid())
 
+    router.group(() => {
+      router.get('/', '#controllers/video_comments_controller.index')
+      router.post('/', '#controllers/video_comments_controller.store')
+      router.patch('/:commentId', '#controllers/video_comments_controller.update').where('commentId', router.matchers.uuid())
+      router.delete('/:commentId', '#controllers/video_comments_controller.destroy').where('commentId', router.matchers.uuid())
+    }).prefix('/videos/:id/comments').where('id', router.matchers.uuid())
+
     // Person routes
     router.get('/persons/search', '#controllers/persons_controller.search')
     router.get('/videos/:videoId/persons', '#controllers/persons_controller.index')

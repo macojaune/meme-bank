@@ -4,6 +4,7 @@ import { router } from '@inertiajs/react'
 import { Button } from '~/components/motion/button/base'
 import { MorphingModal } from '~/components/motion/morphing-modal'
 import VideoDetailsEditor, { type VideoDetails } from './video_details_editor'
+import VideoComments from './video_comments'
 import VideoRemixEditor from './video_remix_editor'
 import { categoryTagClass } from './category_picker'
 
@@ -684,6 +685,7 @@ function VideoModalContent({
                 details?.video?.skipAutoTranscription ?? video.skipAutoTranscription
               }
             />
+            <VideoComments key={video.id} videoId={video.id} />
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t-4 border-black bg-gray-50 p-2 sm:p-3">

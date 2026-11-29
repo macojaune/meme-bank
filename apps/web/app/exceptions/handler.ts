@@ -36,7 +36,9 @@ export default class HttpExceptionHandler extends ExceptionHandler {
     if (
       invalidCsrf &&
       ((ctx.request.method() === 'PATCH' && endpoint === '/api/v1/videos/:id/details') ||
-        (ctx.request.method() === 'POST' && endpoint === '/api/v1/videos/:id/remixes'))
+        (ctx.request.method() === 'POST' && endpoint === '/api/v1/videos/:id/remixes') ||
+        endpoint === '/api/v1/videos/:id/comments' ||
+        endpoint === '/api/v1/videos/:id/comments/:commentId')
     ) {
       return ctx.response.header('Cache-Control', 'no-store').status(419).send({
         message: 'La session de modification a expiré.',
