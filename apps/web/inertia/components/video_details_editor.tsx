@@ -41,13 +41,13 @@ async function saveError(response: Response) {
   return 'Le serveur n’a pas pu enregistrer la fiche. Réessaie dans un instant.'
 }
 
-export default function VideoDetailsEditor({
+export default function VideoDetailsEditor<T extends VideoDetails>({
   details,
   onSave,
   onCancel,
 }: {
-  details: VideoDetails
-  onSave: (updated: VideoDetails) => void
+  details: T
+  onSave: (updated: T) => void
   onCancel: () => void
 }) {
   const [title, setTitle] = useState(details.title)

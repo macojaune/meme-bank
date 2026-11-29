@@ -128,14 +128,15 @@ export default class AuthController {
   /**
    * Handle user login
    */
-  async login({ request, response, auth }: HttpContext) {
+  async login({ request, response, auth, session }: HttpContext) {
     try {
       const { email, password } = await loginValidator.validate(request.body())
 
       try {
         const user = await User.verifyCredentials(email, password)
+        const sharedVideo = session.pull('sharedVideo')
         await auth.use('web').login(user)
-        return response.redirect('/dashboard')
+        return response.redirect(sharedVideo ? '/m/' + sharedVideo : '/dashboard')
       } catch (error) {
         return response.redirect('/login?error=invalid')
       }

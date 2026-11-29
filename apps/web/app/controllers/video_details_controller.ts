@@ -41,6 +41,28 @@ async function details(video: Video, userId: string) {
 
   const original = video.remixedFromVideoId ? await Video.find(video.remixedFromVideoId) : null
 
+  const categoryIds = video.categories.map((category) => category.id)
+  const related =
+    categoryIds.length || video.region
+      ? await Video.query({ client: video.$trx })
+          .select('id', 'title')
+          .where('is_published', true)
+          .whereNot('id', video.id)
+          .where((query) => {
+            if (categoryIds.length)
+              query.whereIn('id', (builder) => {
+                builder
+                  .from('video_categories')
+                  .select('video_id')
+                  .whereIn('category_id', categoryIds)
+              })
+            if (video.region) query.orWhere('region', video.region)
+          })
+          .orderBy('created_at', 'desc')
+          .orderBy('id')
+          .limit(4)
+      : []
+
   return {
     video: {
       id: video.id,
@@ -57,6 +79,7 @@ async function details(video: Video, userId: string) {
       region: video.region,
       createdAt: video.createdAt.toISO(),
     },
+    related: related.map(({ id, title }) => ({ id, title })),
     source:
       original && canViewVideo(original, userId)
         ? { id: original.id, title: original.title }

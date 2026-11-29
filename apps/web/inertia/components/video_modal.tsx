@@ -28,6 +28,7 @@ interface Video {
 
 type VideoDetailsResponse = VideoDetails & {
   video: Video
+  related: { id: string; title: string }[]
   source: { id: string; title: string } | null
 }
 
@@ -254,12 +255,12 @@ function TranscriptionSection({
         </div>
       ) : (
         <>
-          <p className="whitespace-pre-wrap font-medium text-lg leading-relaxed mb-4">
+          <p className="whitespace-pre-wrap break-words font-medium text-lg leading-relaxed mb-4">
             {transcription.text}
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-black pt-3">
             <span className="text-xs font-bold text-gray-500 uppercase">
-              Revision #{transcription.revisionNumber}
+              Révision nº {transcription.revisionNumber}
             </span>
             <Button
               type="button"
@@ -376,7 +377,7 @@ export default function VideoModal({
     onNavigate(id)
   }
 
-  async function openRelatedVideo(id: string, kind: 'source' | 'draft') {
+  async function openRelatedVideo(id: string, kind: 'source' | 'draft' | 'related') {
     if (!video || lookup.current) return
     const controller = new AbortController()
     lookup.current = controller
@@ -531,10 +532,12 @@ function VideoModalContent({
   video: Video
   initialDetails?: VideoDetailsResponse
   openingVideo: boolean
-  onOpenVideo: (id: string, kind: 'source' | 'draft') => void
+  onOpenVideo: (id: string, kind: 'source' | 'draft' | 'related') => void
 }) {
   const [details, setDetails] = useState<VideoDetailsResponse | null>(initialDetails ?? null)
   const [detailsError, setDetailsError] = useState(false)
+  const [shareStatus, setShareStatus] = useState('')
+  const [manualLink, setManualLink] = useState('')
   const [editingDetails, setEditingDetails] = useState(false)
   const [editingRemix, setEditingRemix] = useState(false)
   const player = useRef<HTMLVideoElement>(null)
@@ -685,6 +688,55 @@ function VideoModalContent({
                 details?.video?.skipAutoTranscription ?? video.skipAutoTranscription
               }
             />
+            {details && details.related.length > 0 && (
+              <nav aria-label="Mèmes associés" className="space-y-2 border-4 border-black p-4">
+                <h3 className="font-black uppercase">Mèmes associés</h3>
+                <ul>
+                  {details.related.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="text-left font-bold underline"
+                        disabled={openingVideo}
+                        onClick={() => onOpenVideo(item.id, 'related')}
+                      >
+                        {item.title || 'Sans titre'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+            {video.isPublished && (
+              <section aria-label="Partager le mème" className="space-y-2">
+                <Button
+                  type="button"
+                  className="h-auto rounded-none border-2 border-black bg-white px-3 py-2 font-bold text-black"
+                  onClick={async () => {
+                    const url = new URL('/m/' + video.id, window.location.origin).href
+                    try {
+                      await navigator.clipboard.writeText(url)
+                      setShareStatus('Lien copié.')
+                    } catch {
+                      setManualLink(url)
+                      setShareStatus('Copie le lien ci-dessous.')
+                    }
+                  }}
+                >
+                  Copier le lien du mème
+                </Button>
+                {shareStatus && <p role="status">{shareStatus}</p>}
+                {manualLink && (
+                  <input
+                    aria-label="Lien à partager"
+                    className="w-full border-2 border-black p-2"
+                    readOnly
+                    value={manualLink}
+                    onFocus={(e) => e.target.select()}
+                  />
+                )}
+              </section>
+            )}
             <VideoComments key={video.id} videoId={video.id} />
           </div>
         </div>

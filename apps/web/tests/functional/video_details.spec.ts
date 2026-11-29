@@ -261,4 +261,38 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.isTrue(ownedVideo.isPublished)
     assert.equal(ownedVideo.filePath, 'videos/fixture.mp4')
   })
+
+  test('shared links survive login and associated videos exclude private and unrelated entries', async ({
+    assert,
+  }) => {
+    const common = {
+      userId: ownedVideo.userId,
+      filePath: 'videos/associated.mp4',
+      uploadDate: DateTime.now(),
+      isPublished: true,
+    }
+    ownedVideo.region = 'guyane'
+    await ownedVideo.save()
+    await Video.create({ ...common, title: 'Privé', region: 'guyane', isPublished: false })
+    await Video.create({ ...common, title: 'Autre territoire', region: 'martinique' })
+    const related = await Video.create({ ...common, title: 'Associé', region: 'guyane' })
+    const response = await member.request(path)
+    assert.equal(response.status, 200)
+    assert.deepEqual(((await response.json()) as { related: unknown[] }).related, [
+      { id: related.id, title: 'Associé' },
+    ])
+    const share = '/m/' + ownedVideo.id
+    const recipient = new Session()
+    assert.equal((await recipient.request(share)).headers.get('location'), '/login')
+    await recipient.request('/login')
+    const login = await recipient.request('/login', 'POST', {
+      email: 'member@example.invalid',
+      password,
+    })
+    assert.equal(login.headers.get('location'), share)
+    assert.equal(
+      (await recipient.request(share)).headers.get('location'),
+      '/gallery?video=' + ownedVideo.id
+    )
+  })
 })
