@@ -163,14 +163,7 @@ export default function Gallery({ videos, userId, likedVideoIds, auth }: Gallery
     }
   }
 
-  const handleVideoClick = async (video: Video) => {
-    fetch(`/videos/stream/${video.id}`).catch(() => {})
-    setVideoList((prev) =>
-      prev.map((v) => (v.id === video.id ? { ...v, viewCount: (v.viewCount || 0) + 1 } : v))
-    )
-    const updatedVideo = { ...video, viewCount: (video.viewCount || 0) + 1 }
-    setSelectedVideo(updatedVideo)
-  }
+  const handleVideoClick = (video: Video) => setSelectedVideo(video)
 
   const handleLike = useCallback(
     async (videoId: string, e: React.MouseEvent) => {

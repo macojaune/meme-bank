@@ -186,7 +186,7 @@ export default function GalleryPreview({ videos }: GalleryPreviewProps) {
                   >
                     <video
                       controls
-                      preload="metadata"
+                      preload="none"
                       poster={video.thumbnailPath ?? undefined}
                       src={video.filePath}
                       onPlay={() => {
