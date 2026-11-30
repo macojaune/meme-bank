@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import Video from '#models/video'
 import { videoAssetUrl } from '#utils/url_helper'
 import Like from '#models/like'
+import { notifyMember } from '#services/member_notification'
 import db from '@adonisjs/lucid/services/db'
 import { homePreview } from '#services/home_preview'
 import { videoAssetBytes, openVideoAsset, videoDisk } from '#services/video_storage'
@@ -273,7 +274,10 @@ export default class VideoUploadController {
       const existing = await Like.query({ client: trx })
         .where('user_id', auth.user!.id).where('video_id', video.id).first()
       if (existing) await existing.delete()
-      else await Like.create({ userId: auth.user!.id, videoId: video.id }, { client: trx })
+      else {
+        await Like.create({ userId: auth.user!.id, videoId: video.id }, { client: trx })
+        await notifyMember(trx, { type: 'like', recipientId: video.userId, actorId: auth.user!.id, videoId: video.id })
+      }
       video.likeCount = Math.max(0, (video.likeCount ?? 0) + (existing ? -1 : 1))
       await video.save()
       return { success: true, isLiked: !existing, likeCount: video.likeCount }

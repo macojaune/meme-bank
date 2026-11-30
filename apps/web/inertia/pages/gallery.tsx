@@ -330,6 +330,13 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
                     >
                       Mon compte
                     </Link>
+                    <Link
+                      href="/notifications"
+                      className="block border-b-2 border-black px-4 py-2 font-bold hover:bg-gray-100"
+                      onClick={() => setShowUserMenu(false)}
+                    >
+                      Notifications
+                    </Link>
                     <button
                       onClick={() => {
                         setShowUserMenu(false)

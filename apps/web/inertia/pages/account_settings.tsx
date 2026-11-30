@@ -4,7 +4,7 @@ import { Button } from '~/components/motion/button/base'
 import { Input } from '~/components/motion/input'
 import { sendAccountRequest } from '../utils/account_request'
 
-type Preferences = { emailNotifications: boolean; allowComments: boolean }
+type Preferences = { emailNotifications: boolean; inAppNotifications: boolean; allowComments: boolean }
 type Section = 'preferences' | 'password' | 'account'
 const panel = 'space-y-4 border-4 border-black bg-white p-5 shadow-neo'
 const button =
@@ -22,6 +22,7 @@ export default function AccountSettings(preferences: Preferences) {
       section === 'preferences'
         ? {
             emailNotifications: values.has('emailNotifications'),
+            inAppNotifications: values.has('inAppNotifications'),
             allowComments: values.has('allowComments'),
           }
         : section === 'account'
@@ -76,7 +77,11 @@ export default function AccountSettings(preferences: Preferences) {
               name="emailNotifications"
               defaultChecked={preferences.emailNotifications}
             />{' '}
-            Recevoir les notifications d’activité par e-mail
+            Recevoir par e-mail le récapitulatif quotidien des corrections de mes vidéos
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="inAppNotifications" defaultChecked={preferences.inAppNotifications} />
+            Recevoir les notifications dans MemeBank
           </label>
           <label className="flex items-center gap-2">
             <input

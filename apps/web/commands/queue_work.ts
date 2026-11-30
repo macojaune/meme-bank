@@ -6,6 +6,7 @@ import { createEmbeddingWorker } from '#jobs/embedding_job'
 import { processRemixJob, recordExhaustedRemix } from '#jobs/remix_job'
 import { processThumbnailJob } from '#jobs/thumbnail_job'
 import { createDeadLetterWorker } from '#jobs/dead_letter_job'
+import { startCorrectionDigestWorker } from '#services/correction_digest'
 
 export default class QueueWork extends BaseCommand {
   static commandName = 'queue:work'
@@ -13,7 +14,7 @@ export default class QueueWork extends BaseCommand {
 
   @args.string({
     description:
-      'Queue name (transcription, embedding, videoProcessing, remix, deadLetter, or all)',
+      'Queue name (transcription, embedding, videoProcessing, remix, deadLetter, digest, or all)',
     required: false,
   })
   declare queue: string
@@ -74,10 +75,14 @@ export default class QueueWork extends BaseCommand {
         workers.push(deadLetterWorker)
       }
 
+      if (queueName === 'all' || queueName === 'digest') {
+        workers.push(startCorrectionDigestWorker())
+      }
+
       if (workers.length === 0) {
         this.logger.error(`Unknown queue: ${queueName}`)
         this.logger.info(
-          'Available queues: transcription, embedding, videoProcessing, remix, deadLetter, all'
+          'Available queues: transcription, embedding, videoProcessing, remix, deadLetter, digest, all'
         )
         return
       }
