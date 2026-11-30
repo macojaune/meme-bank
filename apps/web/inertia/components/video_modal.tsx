@@ -1,12 +1,13 @@
-import { useState, useEffect, useRef, type KeyboardEvent } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense, type KeyboardEvent } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Scissors, X } from 'lucide-react'
 import { Link, router } from '@inertiajs/react'
 import { Button } from '~/components/motion/button/base'
 import { MorphingModal } from '~/components/motion/morphing-modal'
 import VideoDetailsEditor, { type VideoDetails } from './video_details_editor'
-import VideoComments from './video_comments'
 import VideoRemixEditor from './video_remix_editor'
 import { categoryTagClass } from './category_picker'
+
+const VideoComments = lazy(() => import('./video_comments'))
 
 type Person = VideoDetails['persons'][number]
 
@@ -108,10 +109,6 @@ function getRegionDisplay(regionId: string | null): { name: string; flag: string
 function formatDate(dateString: string): string {
   const date = new Date(dateString)
   return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
-}
-
-function getVideoUrl(videoId: string): string {
-  return `/videos/stream/${videoId}`
 }
 
 interface Transcription {
@@ -540,6 +537,7 @@ function VideoModalContent({
   const [manualLink, setManualLink] = useState('')
   const [editingDetails, setEditingDetails] = useState(false)
   const [editingRemix, setEditingRemix] = useState(false)
+  const countedView = useRef(false)
   const player = useRef<HTMLVideoElement>(null)
   const remixButton = useRef<HTMLButtonElement>(null)
 
@@ -599,13 +597,14 @@ function VideoModalContent({
       <div className="min-h-0 min-w-0 border-b-4 border-black bg-black lg:border-r-4 lg:border-b-0">
         <video
           ref={player}
-          src={
-            editingRemix || initialDetails
-              ? `/api/v1/videos/${video.id}/media`
-              : getVideoUrl(video.id)
-          }
+          src={`/api/v1/videos/${video.id}/media`}
+          onPlay={() => {
+            if (isOwner || countedView.current) return
+            countedView.current = true
+            void fetch('/videos/' + video.id + '/url', { redirect: 'error' }).catch(() => {})
+          }}
           controls
-          preload={editingRemix ? 'metadata' : undefined}
+          preload="metadata"
           playsInline
           tabIndex={0}
           className="block h-full w-full object-contain"
@@ -622,7 +621,12 @@ function VideoModalContent({
               {(details?.title ?? video.title) || 'Sans titre'}
             </h2>
 
-            <Link href={'/members/' + video.userId} className="mb-3 inline-block font-bold underline">Profil du membre qui a ajouté ce mème</Link>
+            <Link
+              href={'/members/' + video.userId}
+              className="mb-3 inline-block font-bold underline"
+            >
+              Profil du membre qui a ajouté ce mème
+            </Link>
 
             <div className="flex flex-wrap gap-2">
               <span className="px-3 py-1 bg-black text-white font-bold text-sm uppercase whitespace-nowrap">
@@ -739,7 +743,9 @@ function VideoModalContent({
                 )}
               </section>
             )}
-            <VideoComments key={video.id} videoId={video.id} />
+            <Suspense fallback={<p>Chargement des commentaires…</p>}>
+              <VideoComments key={video.id} videoId={video.id} />
+            </Suspense>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t-4 border-black bg-gray-50 p-2 sm:p-3">

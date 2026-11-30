@@ -3,7 +3,7 @@ import Video from '#models/video'
 import { videoAssetUrl } from '#utils/url_helper'
 import Like from '#models/like'
 import { homePreview } from '#services/home_preview'
-import { videoAssetBytes, videoDisk } from '#services/video_storage'
+import { videoAssetBytes, openVideoAsset, videoDisk } from '#services/video_storage'
 import { canViewVideo } from '#services/video_access'
 import logger from '@adonisjs/core/services/logger'
 import emitter from '@adonisjs/core/services/emitter'
@@ -170,7 +170,7 @@ export default class VideoUploadController {
     const key = thumbnail ? video.thumbnailPath : video.filePath
     if (!key) return response.notFound()
 
-    const contents = await videoAssetBytes(key, video.skipAutoTranscription)
+    const asset = await openVideoAsset(key, video.skipAutoTranscription, request.header('range'))
     const ext = key.split('?')[0].split('.').pop()?.toLowerCase()
     const mimeTypes: Record<string, string> = {
       mp4: 'video/mp4',
@@ -186,19 +186,10 @@ export default class VideoUploadController {
     response.header('Cache-Control', 'private, no-store')
     response.header('Accept-Ranges', 'bytes')
 
-    const range = request.header('range')?.match(/^bytes=(\d*)-(\d*)$/)
-    if (range && (range[1] || range[2])) {
-      const start = range[1] ? Number(range[1]) : Math.max(0, contents.length - Number(range[2]))
-      const end =
-        range[1] && range[2] ? Math.min(Number(range[2]), contents.length - 1) : contents.length - 1
-      if (start > end) {
-        response.header('Content-Range', `bytes */${contents.length}`)
-        return response.status(416).send('')
-      }
-      response.header('Content-Range', `bytes ${start}-${end}/${contents.length}`)
-      return response.status(206).send(contents.subarray(start, end + 1))
-    }
-    return response.send(contents)
+    if (asset.range) response.header('Content-Range', asset.range)
+    if (!asset.stream) return response.status(416).send('')
+    response.header('Content-Length', asset.length)
+    return response.status(asset.range ? 206 : 200).stream(asset.stream)
   }
 
   /**
@@ -212,9 +203,9 @@ export default class VideoUploadController {
         return response.forbidden({ error: 'This video is private' })
       }
 
-      // Increment view count when serving video
-      video.viewCount++
-      await video.save()
+      if (video.userId !== auth.user!.id) {
+        await Video.query().where('id', video.id).increment('view_count', 1)
+      }
 
       response.header('Cache-Control', 'private, no-store')
       return response.ok({ url: `/api/v1/videos/${video.id}/media` })

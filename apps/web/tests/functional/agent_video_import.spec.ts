@@ -328,6 +328,14 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     assert.equal(preview.status, 206)
     assert.equal(preview.headers.get('cache-control'), 'private, no-store')
     assert.deepEqual(new Uint8Array(await preview.arrayBuffer()), fixture.subarray(0, 16))
+    const last = await fetch(baseUrl + `/preview/${videoId}/media`, { headers: { range: 'bytes=-12' } })
+    assert.equal(last.status, 206)
+    assert.equal(last.headers.get('content-range'), `bytes ${fixture.length - 12}-${fixture.length - 1}/${fixture.length}`)
+    assert.deepEqual(new Uint8Array(await last.arrayBuffer()), fixture.subarray(-12))
+    const outside = await fetch(baseUrl + `/preview/${videoId}/media`, { headers: { range: `bytes=${fixture.length}-` } })
+    assert.equal(outside.status, 416)
+    assert.equal(outside.headers.get('content-range'), `bytes */${fixture.length}`)
+
 
     const member = new WebSession()
     assert.equal((await member.login(otherMember.email)).headers.get('location'), '/dashboard')
