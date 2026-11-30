@@ -14,7 +14,9 @@ import Person from '#models/person'
 import type User from '#models/user'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
 import VideoUploaded from '#events/video_uploaded'
-import QueueService from '#services/queue_service'
+import { Queue } from 'bullmq'
+import { Redis } from 'ioredis'
+import queueConfig from '#config/queue'
 import { privateBucketName, videoDisk } from '#services/video_storage'
 
 type UploadDetails = {
@@ -229,17 +231,31 @@ export async function importVideo(
 }
 
 export async function dispatchWebVideoUpload(video: Video, user: User) {
-  const queue = new QueueService({ enableOfflineQueue: false, maxRetriesPerRequest: 1 })
+  const connection = new Redis({
+    ...queueConfig.connection,
+    lazyConnect: true,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 1,
+    connectTimeout: 4000,
+    commandTimeout: 5000,
+    retryStrategy: () => null,
+  })
+  let queue: Queue | undefined
   try {
-    await queue.addJob('transcription', {
-      videoId: video.id,
-      filePath: video.filePath,
-      language: 'fr',
-    })
-  } catch {
-    logger.warn({ videoId: video.id }, 'Video processing queue unavailable')
+    // Wait for Redis before giving BullMQ the connection. Closing a producer
+    // while BullMQ is still negotiating can emit an uncaught connection error.
+    await connection.connect()
+    const { name, opts } = queueConfig.queues.transcription
+    queue = new Queue(name, { ...opts, connection })
+    await queue.add(name, { videoId: video.id, filePath: video.filePath, language: 'fr' })
+  } catch (error) {
+    logger.warn({ videoId: video.id, err: error }, 'Video processing queue unavailable')
   } finally {
-    await queue.close()
+    try {
+      await queue?.close()
+    } finally {
+      connection.disconnect()
+    }
   }
 
   await emitter.emit(VideoUploaded, new VideoUploaded(video, user))
