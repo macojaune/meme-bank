@@ -446,4 +446,28 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.include((await readHistory(member)).recent,term.toLowerCase())
   })
 
+  test('members report published videos and only a designated reviewer handles the queue',async ({assert})=>{
+    const endpoint='/api/v1/videos/'+ownedVideo.id+'/reports'
+    const payload={reason:'spam',description:'Signalement de recette'}
+    assert.equal((await new Session().request(endpoint,'POST',payload)).status,419)
+    assert.equal((await member.request('/api/v1/videos/'+privateVideo.id+'/reports','POST',payload)).status,404)
+    assert.equal((await member.request(endpoint,'POST',{reason:'unknown'})).status,422)
+    assert.equal((await member.request(endpoint,'POST',payload)).status,201)
+    assert.equal((await member.request(endpoint,'POST',payload)).status,200)
+    assert.equal((await owner.request(endpoint,'POST',payload)).status,201)
+    const row=await db.from('reports').where('video_id',ownedVideo.id).firstOrFail()
+    assert.equal((await member.request('/moderation')).status,403)
+    assert.equal((await member.request('/moderation/'+row.id,'PATCH',{status:'resolved'})).status,403)
+    const reviewer=await User.findByOrFail('email','editor@example.invalid')
+    await reviewer.merge({canReviewReports:true}).save()
+    const result=await editor.request('/moderation','GET',undefined,true,true)
+    assert.equal(result.status,200)
+    const page=await result.json() as {props:{entries:{reporters:number}[]}}
+    assert.deepEqual(page.props.entries.map(r=>r.reporters),[2,2])
+    assert.equal((await editor.request('/moderation/'+row.id,'PATCH',{status:'resolved'})).headers.get('location'),'/moderation')
+    assert.equal((await db.from('reports').where('id',row.id).firstOrFail()).admin_id,reviewer.id)
+    await editor.request('/moderation/'+row.id,'PATCH',{status:'dismissed'})
+    assert.equal((await db.from('reports').where('id',row.id).firstOrFail()).status,'resolved')
+  })
+
 })

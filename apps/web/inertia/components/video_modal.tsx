@@ -1,3 +1,4 @@
+import ReportVideo from './report_video'
 import { useState, useEffect, useRef, lazy, Suspense, type KeyboardEvent } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Scissors, X } from 'lucide-react'
 import { Link, router } from '@inertiajs/react'
@@ -713,6 +714,7 @@ function VideoModalContent({
                 </ul>
               </nav>
             )}
+            {video.isPublished && <ReportVideo key={video.id} videoId={video.id} />}
             <Link className="inline-block font-bold underline" href={'/playlists?add=' + video.id}>Ajouter à une liste de lecture</Link>
             {video.isPublished && (
               <section aria-label="Partager le mème" className="space-y-2">

@@ -41,7 +41,7 @@ interface UserStats {
 
 interface DashboardProps {
   auth: {
-    user: Pick<User, 'id' | 'fullName' | 'email'>
+    user: Pick<User, 'id' | 'fullName' | 'email' | 'canReviewReports'>
     isLoggedIn: boolean
   }
   stats: UserStats
@@ -349,6 +349,7 @@ export default function Dashboard({ auth, stats, videos, likedVideos = [] }: Das
               <span>Ajouter un mème</span>
             </ButtonLink>
             <RaycastAccess />
+            {auth.user.canReviewReports && <Link className="block font-bold underline" href="/moderation">Signalements</Link>}
             <Link className="mt-3 inline-block font-bold underline" href="/playlists">Mes listes de lecture</Link>
           </div>
         </div>
