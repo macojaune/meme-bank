@@ -1,15 +1,6 @@
-import { useEffect, useState } from 'react'
-
-interface Toast {
-  id: string
-  points: number
-  reason: string
-  message: string
-}
+import { useEffect } from 'react'
 
 export default function PointsToast({ userId }: { userId: string }) {
-  const [toasts, setToasts] = useState<Toast[]>([])
-
   useEffect(() => {
     // TODO: Implement WebSocket or SSE connection when Transmit is fully configured
     // For now, points are displayed on the dashboard stats card

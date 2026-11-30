@@ -2,7 +2,6 @@
 
 import { motion } from "motion/react";
 import {
-  type CSSProperties,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -97,6 +96,10 @@ export function ListboxPanel({
 
   const triggerLeft = layout?.trigger.left ?? 0;
   const triggerWidth = layout?.trigger.width ?? 0;
+  const widthVariables = {
+    "--listbox-trigger-width": `${triggerWidth}px`,
+    [`--${name}-trigger-width`]: `${triggerWidth}px`,
+  };
   const contentWidth = layout?.content.width ?? triggerWidth;
   const desiredLeft =
     align === "end"
@@ -141,9 +144,8 @@ export function ListboxPanel({
           pointerEvents: open ? "auto" : "none",
           transformOrigin: actualSide === "bottom" ? "top" : "bottom",
           visibility: layout ? "visible" : "hidden",
-          "--listbox-trigger-width": `${triggerWidth}px`,
-          [`--${name}-trigger-width`]: `${triggerWidth}px`,
-        } as CSSProperties
+          ...widthVariables,
+        }
       }
       className={cn(
         "fixed z-[9999] w-(--listbox-trigger-width) overflow-hidden rounded-2xl border border-border bg-background text-popover-foreground outline-none will-change-[clip-path,transform]",

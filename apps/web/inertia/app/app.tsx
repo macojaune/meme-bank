@@ -1,6 +1,8 @@
-/// <reference path="../../adonisrc.ts" />
+/// <reference path="../../config/auth.ts" />
 /// <reference path="../../config/inertia.ts" />
 
+import type {} from '@adonisjs/auth/initialize_auth_middleware'
+import type {} from '@adonisjs/inertia/inertia_middleware'
 import '../css/app.css'
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import { createInertiaApp } from '@inertiajs/react'
