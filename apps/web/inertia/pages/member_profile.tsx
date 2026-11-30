@@ -1,3 +1,4 @@
+import ThemePreference from '../components/theme_preference'
 import { Head, Link, useForm } from '@inertiajs/react'
 import { useState } from 'react'
 import { Button } from '~/components/motion/button/base'
@@ -81,6 +82,7 @@ export default function MemberProfile({
                 </Button>
               )}
             </div>
+            {own && <ThemePreference />}
             {own && !editing && (
               <Button className={buttonClass} onClick={() => setEditing(true)}>
                 Modifier mon profil

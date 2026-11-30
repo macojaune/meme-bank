@@ -1,3 +1,4 @@
+import ThemePreference from '../components/theme_preference'
 import { publicHome, siteName, siteDescription } from '../../shared/public_site'
 import { Head, Link } from '@inertiajs/react'
 import { FormEvent, useRef, useState } from 'react'
@@ -262,6 +263,7 @@ export default function Home({
               MarvinL.com
             </a>
           </p>
+          <div className="mx-auto mb-5 max-w-7xl"><ThemePreference /></div>
           <div className="mx-auto flex max-w-7xl flex-col justify-between gap-5 sm:flex-row sm:items-end">
             <p className="text-3xl font-black uppercase tracking-[-0.04em]">MemeBank</p>
             <div className="text-sm font-semibold text-neutral-300 sm:text-right">

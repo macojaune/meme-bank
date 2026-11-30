@@ -3,6 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (() => {
+        const root = document.documentElement
+        const system = window.matchMedia('(prefers-color-scheme: dark)')
+        const key = 'memebank.theme'
+        let preference = 'system'
+        function apply(value) {
+          preference = value === 'light' || value === 'dark' ? value : 'system'
+          root.dataset.preference = preference
+          root.dataset.theme = preference === 'system' ? (system.matches ? 'dark' : 'light') : preference
+          window.dispatchEvent(new Event('memebank:theme-changed'))
+        }
+        try { preference = localStorage.getItem(key) } catch {}
+        apply(preference)
+        system.addEventListener('change', () => apply(preference))
+        window.addEventListener('storage', event => {
+          if (event.key === key || event.key === null) apply(event.newValue)
+        })
+        window.addEventListener('memebank:set-theme', event => {
+          apply(event.detail)
+          try { localStorage.setItem(key, preference) } catch {}
+        })
+      })()
+    </script>
     @inertiaHead()
     <script
       defer
