@@ -2,7 +2,7 @@ import { validate as isUuid } from 'uuid'
 import type { HttpContext } from '@adonisjs/core/http'
 import { videoAssetUrl } from '#utils/url_helper'
 import Video from '#models/video'
-import VideoTranscription from '#models/video_transcription'
+import { DateTime } from 'luxon'
 import Person from '#models/person'
 import logger from '@adonisjs/core/services/logger'
 
@@ -39,7 +39,13 @@ export default class SearchController {
       const page = request.input('page', 1)
       const limit = request.input('limit', 20)
 
-      console.log('[Search] Query:', { query, region, personIds, sortBy })
+      const since = request.input('since', '')
+      const minViews = request.input('minViews', '')
+      if (typeof query !== 'string' || query.length > 500 || typeof since !== 'string' ||
+          (since && (!/^\d{4}-\d{2}-\d{2}$/.test(since) || !DateTime.fromISO(since).isValid)) ||
+          (minViews !== '' && (!/^\d{1,9}$/.test(String(minViews)) || Array.isArray(minViews)))) {
+        return response.badRequest({ error: 'Date, nombre de vues ou recherche invalide.' })
+      }
 
       // Start with base query - only published videos for public gallery
       let videoQuery = Video.query()
@@ -62,6 +68,9 @@ export default class SearchController {
         videoQuery = videoQuery.where('region', region)
       }
 
+      if (since) videoQuery.where('created_at', '>=', since + 'T00:00:00Z')
+      if (minViews !== '') videoQuery.where('view_count', '>=', Number(minViews))
+
       // Filter by multiple persons (AND logic - videos with ALL selected persons)
       if (personIds.length > 0) {
         for (const personId of personIds) {
@@ -75,17 +84,10 @@ export default class SearchController {
       if (query && query.trim().length > 0) {
         const searchTerm = `%${query.toLowerCase()}%`
 
-        // First get video IDs from transcription matches
-        const transcriptions = await VideoTranscription.query()
-          .where('is_current', true)
-          .where('transcription_text', 'ilike', searchTerm)
-
-        const matchingVideoIds = transcriptions.map((t) => t.videoId)
-
         videoQuery = videoQuery.where((q) => {
           q.where('title', 'ilike', searchTerm)
             .orWhere('description', 'ilike', searchTerm)
-            .orWhereIn('id', matchingVideoIds)
+            .orWhereHas('transcriptions', (t) => t.where('is_current', true).whereILike('transcription_text', searchTerm))
             .orWhereHas('persons', (person) => person.where('persons.name', 'ilike', searchTerm))
             .orWhereHas('categories', (category) =>
               category.where('categories.name', 'ilike', searchTerm)
@@ -109,7 +111,7 @@ export default class SearchController {
           videoQuery = videoQuery.orderBy('created_at', 'desc')
       }
 
-      const videos = await videoQuery.paginate(page, limit)
+      const videos = await videoQuery.orderBy('id').paginate(page, limit)
 
       console.log('[Search] Found:', videos.total)
 
