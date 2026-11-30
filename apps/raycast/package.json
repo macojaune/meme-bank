@@ -6,7 +6,7 @@
   "icon": "icon.png",
   "author": "macojaune",
   "owner": "marvinldotcom",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "platforms": [
     "macOS"
