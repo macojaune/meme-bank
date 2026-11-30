@@ -26,14 +26,16 @@ export default function TranscriptionEditor({
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
-        className="w-full h-32 p-3 border-2 border-black resize-none focus:outline-none focus:border-primary-500"
+        className="w-full h-32 p-3 border-2 border-black resize-none focus-visible:outline-2 focus-visible:outline-offset-2"
+        aria-label="Transcription corrigée"
         placeholder="Corrigez la transcription..."
       />
       <input
         type="text"
         value={reason}
         onChange={(e) => setReason(e.target.value)}
-        className="w-full p-2 border-2 border-black focus:outline-none focus:border-primary-500"
+        className="w-full p-2 border-2 border-black focus-visible:outline-2 focus-visible:outline-offset-2"
+        aria-label="Raison de la correction (facultative)"
         placeholder="Raison de la correction (optionnel)"
       />
       <div className="flex gap-2">

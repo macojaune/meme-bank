@@ -38,15 +38,17 @@ export default function Upload({ auth }: UploadProps) {
     <>
       <Head title="Ajouter un mème" />
       <div className="min-h-screen bg-bg">
+        <a href="#upload-content" className="skip-link">Aller au formulaire</a>
         <Navigation user={{ fullName: auth.user.fullName }} isLoggedIn={true} />
 
-        <div className="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8">
+        <main id="upload-content" tabIndex={-1} className="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8">
+          <h1 className="mb-4 text-2xl font-black uppercase">Ajouter un mème</h1>
           {isProcessing && <div role="status" className="mb-3 font-bold">
             Envoi de la vidéo{progress !== null ? ` · ${progress} %` : '…'}
             <progress aria-label="Progression de l’envoi" value={progress ?? undefined} max={100} className="block w-full" />
           </div>}
           <VideoUploadForm onUpload={handleUpload} isProcessing={isProcessing} />
-        </div>
+        </main>
       </div>
     </>
   )

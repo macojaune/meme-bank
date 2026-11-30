@@ -1,6 +1,7 @@
 import type User from '#models/user'
 import { Head, Link, router } from '@inertiajs/react'
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { VIDEO_TERRITORIES } from '../../shared/video_territories'
 import VideoCard from '../components/video_card'
 import UploadStatus from '../components/upload_status'
 import VideoModal from '../components/video_modal'
@@ -112,6 +113,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
   }, [])
 
   const [showUserMenu, setShowUserMenu] = useState(false)
+  const accountButton = useRef<HTMLButtonElement>(null)
   const observerRef = useRef<HTMLDivElement>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
 
@@ -298,9 +300,9 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
 
   return (
     <>
-      <Head title="Gallery - Meme Bank" />
+      <Head title="Galerie de mèmes" />
       <div className="min-h-screen bg-white">
-        {/* HEADER */}
+        <a href="#gallery-content" className="skip-link">Aller aux vidéos</a>
         <header className="sticky top-0 z-40 bg-white border-b-4 border-black">
           <div className="max-w-full mx-auto px-4 py-3 flex justify-between items-center">
             <Link
@@ -315,12 +317,21 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
                 href="/upload"
                 className="hidden sm:block bg-yellow-400 border-4 border-black px-4 py-2 font-black uppercase text-sm shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-2px] hover:translate-y-[-2px] hover:shadow-[6px_6px_0px_0px_rgba(0,0,0,1)] transition-all"
               >
-                DROP UN MEME
+                Ajouter un mème
               </Link>
 
               {/* User Avatar */}
-              <div className="relative">
+              <div className="relative" onKeyDown={(event) => {
+                if (event.key === 'Escape' && showUserMenu) {
+                  setShowUserMenu(false)
+                  accountButton.current?.focus()
+                }
+              }}>
                 <button
+                  ref={accountButton}
+                  aria-label="Menu du compte"
+                  aria-expanded={showUserMenu}
+                  aria-controls={showUserMenu ? 'gallery-account' : undefined}
                   onClick={() => setShowUserMenu(!showUserMenu)}
                   className="w-10 h-10 bg-white border-4 border-black rounded-full font-black text-sm flex items-center justify-center hover:bg-gray-100 transition-colors"
                 >
@@ -328,13 +339,13 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
                 </button>
 
                 {showUserMenu && (
-                  <div className="absolute right-0 top-12 bg-white border-4 border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] min-w-[160px] z-50">
+                  <div id="gallery-account" className="absolute right-0 top-12 bg-white border-4 border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] min-w-[160px] z-50">
                     <Link
                       href="/dashboard"
                       className="block px-4 py-2 font-bold hover:bg-gray-100 border-b-2 border-black"
                       onClick={() => setShowUserMenu(false)}
                     >
-                      Dashboard
+                      Mon compte
                     </Link>
                     <button
                       onClick={() => {
@@ -343,7 +354,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
                       }}
                       className="w-full text-left px-4 py-2 font-bold hover:bg-gray-100 text-left"
                     >
-                      Logout
+                      Déconnexion
                     </button>
                   </div>
                 )}
@@ -354,17 +365,18 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
           {/* COMMAND CENTER */}
           <div className="max-w-full mx-auto px-4 pb-4">
             {/* Search Bar */}
-            <form onSubmit={handleSearchSubmit} className="mb-4">
+            <form role="search" onSubmit={handleSearchSubmit} className="mb-4">
               <div className="flex">
                 <div className="flex-1 bg-white border-4 border-black border-r-0 p-1">
                   <div className="flex items-center h-full px-3">
                     <SearchIcon />
                     <input
-                      type="text"
+                      type="search"
+                      aria-label="Rechercher un mème"
                       value={filters.query}
                       onChange={(e) => setFilters((prev) => ({ ...prev, query: e.target.value }))}
                       placeholder="Cherche une punchline, un mood, un mot créole..."
-                      className="flex-1 px-3 py-2 font-medium focus:outline-none"
+                      className="min-w-0 flex-1 px-3 py-2 font-medium"
                     />
                   </div>
                 </div>
@@ -380,15 +392,18 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
             {/* Filter Pills */}
             <div className="flex flex-wrap gap-2 items-center">
               {/* Regions */}
-              <div className="flex gap-1 overflow-x-auto pb-1">
+              <div role="group" aria-label="Territoire" className="flex gap-1 overflow-x-auto pb-1">
                 {REGIONS.map((region) => (
                   <button
                     key={region.id}
+                    aria-label={VIDEO_TERRITORIES.find(({ id }) => id === region.id)?.name ?? 'Tous les territoires'}
+                    aria-pressed={filters.region === region.id}
                     onClick={() => {
-                      setFilters((prev) => ({ ...prev, region: region.id }))
+                      const next = { ...filters, region: region.id }
+                      setFilters(next)
                       setVideoList([])
                       setPage(1)
-                      performSearch(1, false)
+                      performSearch(1, false, next)
                     }}
                     className={`px-3 py-1.5 border-2 border-black font-bold text-xs uppercase whitespace-nowrap transition-all ${
                       filters.region === region.id || (region.id === '' && filters.region === '')
@@ -404,18 +419,17 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
               <div className="w-px h-6 bg-black hidden sm:block"></div>
 
               {/* Sort */}
-              <div className="flex gap-1">
+              <div role="group" aria-label="Ordre des vidéos" className="flex gap-1">
                 {SORT_OPTIONS.map((option) => (
                   <button
                     key={option.id}
+                    aria-pressed={filters.sortBy === option.id}
                     onClick={() => {
-                      setFilters((prev) => ({
-                        ...prev,
-                        sortBy: option.id as FilterState['sortBy'],
-                      }))
+                      const next = { ...filters, sortBy: option.id as FilterState['sortBy'] }
+                      setFilters(next)
                       setVideoList([])
                       setPage(1)
-                      performSearch(1, false)
+                      performSearch(1, false, next)
                     }}
                     className={`px-3 py-1.5 border-2 border-black font-bold text-xs uppercase whitespace-nowrap transition-all ${
                       filters.sortBy === option.id
@@ -432,7 +446,9 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
         </header>
 
         {/* MAIN CONTENT */}
-        <main className="max-w-full mx-auto px-4 py-6">
+        <main id="gallery-content" tabIndex={-1} className="max-w-full mx-auto px-4 py-6">
+          <h1 className="sr-only">Galerie de mèmes</h1>
+          <p className="sr-only" role="status">{isSearching ? "Recherche en cours" : videoList.length + " vidéos affichées"}</p>
           {uploadedVideoId && <UploadStatus key={uploadedVideoId} videoId={uploadedVideoId} />}
           {sharedError && <p role="alert" className="mb-4 border-2 border-black bg-yellow-100 p-3 font-bold">{sharedError}</p>}
           {/* Loading indicator */}
@@ -453,7 +469,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
                 href="/upload"
                 className="bg-yellow-400 border-4 border-black px-6 py-3 font-black uppercase shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-2px] hover:translate-y-[-2px] transition-all inline-block"
               >
-                UPLOAD
+                Ajouter un mème
               </Link>
             </div>
           ) : (

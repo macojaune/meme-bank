@@ -148,8 +148,9 @@ export default function VideoDetailsEditor<T extends VideoDetails>({
           </select>
         </label>
         <div>
-          <h3 className="mb-2 text-sm font-black uppercase">Personnes</h3>
+          <label htmlFor="details-people" className="mb-2 block text-sm font-black uppercase">Personnes</label>
           <PersonTagInput
+            inputId="details-people"
             selectedPersons={persons}
             onChange={setPersons}
             placeholder="Chercher ou ajouter une personne"
