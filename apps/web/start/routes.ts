@@ -242,6 +242,8 @@ router
     router.post('/videos/status', '#controllers/video_status_controller.checkStatus')
     router.get('/videos/:id/status', '#controllers/video_status_controller.show').where('id', router.matchers.uuid())
 
+    router.post('/videos/:id/reports', '#controllers/video_reports_controller.store').where('id', router.matchers.uuid())
+
     // Like routes (API version for AJAX calls - uses apiAuth to return 401 instead of redirect)
     router.post('/videos/:id/like', '#controllers/video_controller.toggleLike')
   })
@@ -261,6 +263,9 @@ router
   .group(() => {
     // Logout
     router.post('/logout', '#controllers/auth_controller.logout')
+
+    router.get('/moderation', '#controllers/video_reports_controller.index')
+    router.patch('/moderation/:id', '#controllers/video_reports_controller.review').where('id', router.matchers.uuid())
 
     // Dashboard - with user stats
     router.group(() => {

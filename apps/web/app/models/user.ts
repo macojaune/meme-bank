@@ -65,6 +65,9 @@ export default class User extends compose(BaseModel, AuthFinder) {
   @column()
   declare totalPoints: number
 
+  @column()
+  declare canReviewReports: boolean
+
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
 
