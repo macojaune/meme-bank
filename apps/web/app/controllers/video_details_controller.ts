@@ -79,6 +79,7 @@ async function details(video: Video, userId: string) {
       region: video.region,
       createdAt: video.createdAt.toISO(),
     },
+    saved: !!(await (video.$trx ?? db).from('saved_videos').where({ user_id: userId, video_id: video.id }).first()),
     related: related.map(({ id, title }) => ({ id, title })),
     source:
       original && canViewVideo(original, userId)

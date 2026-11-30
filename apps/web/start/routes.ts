@@ -242,6 +242,8 @@ router
     router.post('/videos/status', '#controllers/video_status_controller.checkStatus')
     router.get('/videos/:id/status', '#controllers/video_status_controller.show').where('id', router.matchers.uuid())
 
+    router.put('/videos/:id/bookmark', '#controllers/saved_videos_controller.store').where('id', router.matchers.uuid())
+    router.delete('/videos/:id/bookmark', '#controllers/saved_videos_controller.destroy').where('id', router.matchers.uuid())
     router.post('/videos/:id/reports', '#controllers/video_reports_controller.store').where('id', router.matchers.uuid())
 
     // Like routes (API version for AJAX calls - uses apiAuth to return 401 instead of redirect)
@@ -264,6 +266,7 @@ router
     // Logout
     router.post('/logout', '#controllers/auth_controller.logout')
 
+    router.get('/saved', '#controllers/saved_videos_controller.index')
     router.get('/moderation', '#controllers/video_reports_controller.index')
     router.patch('/moderation/:id', '#controllers/video_reports_controller.review').where('id', router.matchers.uuid())
 

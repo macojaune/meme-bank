@@ -470,4 +470,26 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.equal((await db.from('reports').where('id',row.id).firstOrFail()).status,'resolved')
   })
 
+  test('watch-later entries are private, idempotent, and filtered by current video visibility',async({assert})=>{
+    const url='/api/v1/videos/'+ownedVideo.id+'/bookmark'
+    const saved=async (s:Session)=>{
+      const res=await s.request('/saved','GET',undefined,true,true)
+      assert.equal(res.status,200)
+      return ((await res.json()) as {props:{videos:{id:string}[]}}).props.videos.map(v=>v.id)
+    }
+    assert.equal((await member.request(url,'PUT',{},false)).status,419)
+    assert.equal((await member.request('/api/v1/videos/'+privateVideo.id+'/bookmark','PUT',{})).status,404)
+    assert.equal((await member.request(url,'PUT',{})).status,200)
+    await member.request(url,'PUT',{})
+    assert.deepEqual(await saved(member),[ownedVideo.id])
+    assert.deepEqual(await saved(owner),[])
+    await ownedVideo.merge({isPublished:false}).save()
+    assert.deepEqual(await saved(member),[])
+    await ownedVideo.merge({isPublished:true}).save()
+    await owner.request(url,'DELETE',{})
+    assert.deepEqual(await saved(member),[ownedVideo.id])
+    await member.request(url,'DELETE',{})
+    assert.deepEqual(await saved(member),[])
+  })
+
 })

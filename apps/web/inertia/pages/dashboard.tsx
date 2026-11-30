@@ -349,6 +349,7 @@ export default function Dashboard({ auth, stats, videos, likedVideos = [] }: Das
               <span>Ajouter un mème</span>
             </ButtonLink>
             <RaycastAccess />
+            <Link href="/saved" className="mt-3 block font-bold underline">À voir plus tard</Link>
             {auth.user.canReviewReports && <Link className="block font-bold underline" href="/moderation">Signalements</Link>}
             <Link className="mt-3 inline-block font-bold underline" href="/playlists">Mes listes de lecture</Link>
           </div>
