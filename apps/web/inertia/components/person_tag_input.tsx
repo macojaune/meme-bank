@@ -8,12 +8,14 @@ interface Person {
 }
 
 interface PersonTagInputProps {
+  inputId: string
   selectedPersons: Person[]
   onChange: (persons: Person[]) => void
   placeholder?: string
 }
 
 export default function PersonTagInput({
+  inputId,
   selectedPersons,
   onChange,
   placeholder = 'Ajouter une personne (ex: Naima)...',
@@ -139,6 +141,7 @@ export default function PersonTagInput({
       {/* Input field */}
       <div className="relative">
         <input
+          id={inputId}
           ref={inputRef}
           type="text"
           value={inputValue}
@@ -149,7 +152,7 @@ export default function PersonTagInput({
           onFocus={() => setShowSuggestions(true)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className="w-full p-2 border-2 border-black focus:outline-none focus:border-primary-500"
+          className="w-full p-2 border-2 border-black focus-visible:outline-2 focus-visible:outline-offset-2"
         />
 
         {isLoading && (

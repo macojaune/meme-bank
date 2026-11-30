@@ -106,6 +106,7 @@ export default function VideoUploadForm({
             </div>
             <button
               type="button"
+              aria-label="Retirer le fichier sélectionné"
               onClick={() => {
                 setSelectedFile(null)
                 onCancel?.()
@@ -139,8 +140,9 @@ export default function VideoUploadForm({
         />
 
         <div>
-          <label className="block text-sm font-bold uppercase mb-2">Description</label>
+          <label htmlFor="upload-description" className="block text-sm font-bold uppercase mb-2">Description</label>
           <textarea
+            id="upload-description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             className="w-full p-3 border-2 border-black rounded min-h-[100px]"
@@ -150,8 +152,9 @@ export default function VideoUploadForm({
         </div>
 
         <div>
-          <label className="block text-sm font-bold uppercase mb-2">Region</label>
+          <label htmlFor="upload-region" className="block text-sm font-bold uppercase mb-2">Territoire</label>
           <select
+            id="upload-region"
             value={region}
             onChange={(e) => setRegion(e.target.value)}
             className="w-full p-3 border-2 border-black rounded"
@@ -167,8 +170,9 @@ export default function VideoUploadForm({
         </div>
 
         <div>
-          <label className="block text-sm font-bold uppercase mb-2">Personnes presentes</label>
+          <label htmlFor="upload-people" className="block text-sm font-bold uppercase mb-2">Personnes présentes</label>
           <PersonTagInput
+            inputId="upload-people"
             selectedPersons={persons}
             onChange={setPersons}
             placeholder="Ajoutez des personnes"

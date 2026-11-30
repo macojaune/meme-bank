@@ -248,10 +248,12 @@ export default function VideoCard({
           {!isProcessing && (
             <button
               type="button"
+              aria-label={'J’aime : ' + title}
+              aria-pressed={isLiked}
               onClick={(e) => onLikeClick(video.id, e)}
               className={`relative z-20 flex items-center gap-1 px-3 py-1 border-2 border-black font-bold text-sm transition-all ${
                 isLiked
-                  ? 'bg-red-500 text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]'
+                  ? 'bg-red-700 text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]'
                   : 'bg-white text-black hover:bg-red-100'
               }`}
             >

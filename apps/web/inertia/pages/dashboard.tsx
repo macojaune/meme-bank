@@ -306,6 +306,7 @@ export default function Dashboard({ auth, stats, videos, likedVideos = [] }: Das
     <>
       <Head title="Dashboard - Meme Bank" />
       <div className="min-h-screen bg-white">
+        <a href="#dashboard-content" className="skip-link">Aller à mon espace</a>
         {/* Header */}
         <header className="sticky top-0 z-50 bg-white border-b-4 border-black">
           <div className="max-w-full mx-auto px-4 py-3 flex justify-between items-center">
@@ -330,12 +331,13 @@ export default function Dashboard({ auth, stats, videos, likedVideos = [] }: Das
           </div>
         </header>
 
+        <main id="dashboard-content" tabIndex={-1}>
         {/* Hero */}
         <div className="max-w-full mx-auto px-4 py-8 md:py-12">
           <h1 className="text-4xl md:text-6xl lg:text-7xl font-black uppercase text-center mb-6 leading-none break-words">
             BIENVENUE,
             <br />
-            <span className="text-yellow-400">{auth.user.fullName}</span>
+            <span className="bg-yellow-400 px-1 text-black">{auth.user.fullName}</span>
           </h1>
 
           <div className="text-center">
@@ -410,6 +412,7 @@ export default function Dashboard({ auth, stats, videos, likedVideos = [] }: Das
           )}
         </div>
 
+        </main>
         {/* Modal */}
         <VideoModal
           video={selectedVideo}
