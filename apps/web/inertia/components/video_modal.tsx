@@ -713,6 +713,7 @@ function VideoModalContent({
                 </ul>
               </nav>
             )}
+            <Link className="inline-block font-bold underline" href={'/playlists?add=' + video.id}>Ajouter à une liste de lecture</Link>
             {video.isPublished && (
               <section aria-label="Partager le mème" className="space-y-2">
                 <Button

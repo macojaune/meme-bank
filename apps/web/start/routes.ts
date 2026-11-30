@@ -247,6 +247,16 @@ router
     router.post('/logout', '#controllers/auth_controller.logout')
 
     // Dashboard - with user stats
+    router.group(() => {
+      router.get('/', '#controllers/playlists_controller.index')
+      router.post('/', '#controllers/playlists_controller.store')
+      router.get('/:id', '#controllers/playlists_controller.show')
+      router.patch('/:id', '#controllers/playlists_controller.update')
+      router.delete('/:id', '#controllers/playlists_controller.destroy')
+      router.post('/:id/videos/:videoId', '#controllers/playlists_controller.changeVideo')
+      router.delete('/:id/videos/:videoId', '#controllers/playlists_controller.changeVideo')
+    }).prefix('/playlists').where('id', router.matchers.uuid()).where('videoId', router.matchers.uuid())
+
     router.post('/members/:id/follow', '#controllers/member_follows_controller.store').where('id', router.matchers.uuid())
     router.delete('/members/:id/follow', '#controllers/member_follows_controller.destroy').where('id', router.matchers.uuid())
     router.get('/members/:id/:kind', '#controllers/member_follows_controller.index').where('id', router.matchers.uuid()).where('kind', /followers|following/)

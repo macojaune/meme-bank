@@ -380,4 +380,34 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.equal((await member.request(url, 'DELETE', {})).headers.get('location'), endpoint)
     assert.lengthOf(await subscribers(), 0)
   })
+
+  test('playlists support replay, edits and removal with owner-only access', async ({ assert }) => {
+    const input = { name: 'Ma liste', description: 'À revoir' }
+    const create = await owner.request('/playlists', 'POST', input)
+    const path = create.headers.get('location')!
+    assert.match(path, /^\/playlists\/[a-f0-9-]{36}$/)
+    const url = path + '/videos/' + ownedVideo.id
+    for (let i = 0; i < 2; i++)
+      assert.equal((await owner.request(url, 'POST', {})).headers.get('location'), path)
+    assert.equal((await member.request(path)).status, 404)
+    assert.equal((await member.request(url, 'DELETE', {})).status, 404)
+    assert.equal((await member.request('/playlists?add=' + privateVideo.id)).status, 404)
+    await owner.request(path, 'PATCH', { name: 'Renommée', description: '' })
+    const read = async () => {
+      const res = await owner.request(path, 'GET', undefined, true, true)
+      assert.equal(res.status, 200)
+      return ((await res.json()) as { props: { list: { name: string }; videos: { id: string }[] } })
+        .props
+    }
+    const result = await read()
+    assert.equal(result.list.name, 'Renommée')
+    assert.deepEqual(
+      result.videos.map((v) => v.id),
+      [ownedVideo.id]
+    )
+    await owner.request(url, 'DELETE', {})
+    assert.lengthOf((await read()).videos, 0)
+    await owner.request(path, 'DELETE', {})
+    assert.equal((await owner.request(path)).status, 404)
+  })
 })
