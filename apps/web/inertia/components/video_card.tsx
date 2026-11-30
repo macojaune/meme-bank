@@ -20,7 +20,7 @@ interface Video {
   skipAutoTranscription?: boolean
   region: string | null
   createdAt: string
-  userId: string
+  userId: string | null
   persons?: Person[]
 }
 

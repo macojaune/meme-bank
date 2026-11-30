@@ -120,7 +120,7 @@ export default class PointsService {
     }
 
     const points = pointsMap[milestone]
-    if (!points) return
+    if (!points || !video.userId) return
 
     // Get video owner
     const owner = await User.find(video.userId)

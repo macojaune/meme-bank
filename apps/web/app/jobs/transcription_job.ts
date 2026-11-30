@@ -88,12 +88,11 @@ export async function processTranscriptionJob(job: Job<TranscriptionJobData>): P
     // Auto-publish video if transcription has content
     if (result.text && result.text.trim().length > 0) {
       try {
-        const video = await Video.find(videoId)
-        if (video && !video.isPublished) {
-          video.isPublished = true
-          await video.save()
-          console.log(`[Transcription] Video ${videoId} auto-published (transcription ready)`)
-        }
+        await Video.query()
+          .where('id', videoId)
+          .whereNotNull('user_id')
+          .where('is_published', false)
+          .update({ isPublished: true })
       } catch (publishError) {
         console.error(`[Transcription] Failed to auto-publish video ${videoId}:`, publishError)
       }
