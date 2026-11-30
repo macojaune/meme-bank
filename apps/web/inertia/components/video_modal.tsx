@@ -1,3 +1,4 @@
+import SaveVideoButton from './save_video_button'
 import ReportVideo from './report_video'
 import { useState, useEffect, useRef, lazy, Suspense, type KeyboardEvent } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Scissors, X } from 'lucide-react'
@@ -714,6 +715,7 @@ function VideoModalContent({
                 </ul>
               </nav>
             )}
+            {details && <SaveVideoButton key={video.id} videoId={video.id} saved={details.saved} onChange={saved=>setDetails(current=>current && {...current,saved})} />}
             {video.isPublished && <ReportVideo key={video.id} videoId={video.id} />}
             <Link className="inline-block font-bold underline" href={'/playlists?add=' + video.id}>Ajouter à une liste de lecture</Link>
             {video.isPublished && (

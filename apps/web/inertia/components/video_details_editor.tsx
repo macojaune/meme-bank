@@ -9,6 +9,7 @@ export interface VideoDetails {
   id: string
   title: string
   region: string | null
+  saved: boolean
   canEdit: boolean
   canCreateCategory: boolean
   persons: { id: string; name: string; socialMediaHandle: string | null; platform: string | null }[]
