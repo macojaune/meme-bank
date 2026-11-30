@@ -5,7 +5,8 @@
   "description": "Retrouvez une vidéo de MemeBank par son titre ou une réplique et collez-la dans l’application active.",
   "icon": "icon.png",
   "author": "macojaune",
-  "license": "UNLICENSED",
+  "owner": "marvinldotcom",
+  "license": "MIT",
   "private": true,
   "platforms": [
     "macOS"
