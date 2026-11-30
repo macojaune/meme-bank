@@ -2,15 +2,22 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { randomUUID } from 'node:crypto'
 import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
+import { notifyMember } from '#services/member_notification'
 
 export default class MemberFollowsController {
   async store({ auth, params, response }: HttpContext) {
     if (params.id === auth.user!.id) return response.badRequest()
     if (!(await User.find(params.id))) return response.notFound()
-    await db.rawQuery(
-      'insert into user_followers (id, follower_id, following_id, created_at) values (?, ?, ?, now()) on conflict (follower_id, following_id) do nothing',
-      [randomUUID(), auth.user!.id, params.id]
-    )
+    const actorId = auth.user!.id
+    await db.transaction(async (trx) => {
+      const inserted = await trx.rawQuery(
+        'insert into user_followers (id, follower_id, following_id, created_at) values (?, ?, ?, now()) on conflict (follower_id, following_id) do nothing returning id',
+        [randomUUID(), actorId, params.id]
+      )
+      if (inserted.rows.length) {
+        await notifyMember(trx, { type: 'follow', actorId, recipientId: params.id })
+      }
+    })
     return response.redirect('/members/' + params.id)
   }
 

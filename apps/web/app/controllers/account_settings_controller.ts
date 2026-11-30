@@ -8,6 +8,7 @@ import UserSetting from '#models/user_setting'
 const preferences = vine.compile(
   vine.object({
     emailNotifications: vine.boolean(),
+    inAppNotifications: vine.boolean().optional(),
     allowComments: vine.boolean(),
   })
 )
@@ -31,6 +32,7 @@ export default class AccountSettingsController {
     response.header('Cache-Control', 'private, no-store')
     return inertia.render('account_settings', {
       emailNotifications: settings?.emailNotifications ?? true,
+      inAppNotifications: settings?.inAppNotifications ?? true,
       allowComments: settings?.allowComments ?? true,
     })
   }

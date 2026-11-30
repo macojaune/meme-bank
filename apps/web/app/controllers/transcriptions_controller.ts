@@ -2,6 +2,9 @@ import { HttpContext } from '@adonisjs/core/http'
 import { DateTime } from 'luxon'
 import logger from '@adonisjs/core/services/logger'
 import emitter from '@adonisjs/core/services/emitter'
+import db from '@adonisjs/lucid/services/db'
+import { notifyMember } from '#services/member_notification'
+import { recordCorrectionForDigest } from '#services/correction_digest'
 import { canViewVideo } from '#services/video_access'
 import Video from '#models/video'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
@@ -58,55 +61,61 @@ export default class TranscriptionsController {
         return response.unauthorized({ error: 'Authentication required' })
       }
 
-      const video = await Video.find(params.videoId)
-      if (!video || !canViewVideo(video, auth.user?.id)) return response.notFound()
-
-      // Get current transcription
-      const currentTranscription = await VideoTranscription.query()
-        .where('videoId', video.id)
-        .where('isCurrent', true)
-        .first()
-
-      if (!currentTranscription) {
-        return response.notFound({ error: 'No transcription found to correct' })
-      }
-
+      const actor = auth.user
       const { text, reason } = request.only(['text', 'reason'])
-
-      if (!text || text.trim().length === 0) {
+      if (typeof text !== 'string' || !text.trim()) {
         return response.badRequest({ error: 'Text is required' })
       }
-
-      // Mark current transcription as not current
-      currentTranscription.isCurrent = false
-      await currentTranscription.save()
-
-      // Create new revision
-      const newTranscription = await VideoTranscription.create({
-        videoId: video.id,
-        revisionNumber: currentTranscription.revisionNumber + 1,
-        status: TranscriptionStatus.COMMUNITY_CORRECTED,
-        transcriptionText: text.trim(),
-        language: currentTranscription.language,
-        confidence: null, // Manual correction has no confidence score
-        correctedByUserId: auth.user.id,
-        isCurrent: true,
-        segmentsJson: null, // TODO: Could parse and preserve timestamps
-        pointsAwarded: 10, // Points for community correction
-        correctionReason: reason || null,
-        generatedAt: currentTranscription.generatedAt,
-        correctedAt: DateTime.now(),
+      const result = await db.transaction(async (trx) => {
+        const video = await Video.query({ client: trx })
+          .where('id', params.videoId)
+          .forUpdate()
+          .first()
+        if (!video || !canViewVideo(video, actor.id)) return { missing: true } as const
+        const current = await VideoTranscription.query({ client: trx })
+          .where('video_id', video.id)
+          .where('is_current', true)
+          .first()
+        if (!current) return { missing: true } as const
+        if (current.transcriptionText === text.trim()) return { changed: false } as const
+        await current.merge({ isCurrent: false }).save()
+        const revision = await VideoTranscription.create(
+          {
+            videoId: video.id,
+            revisionNumber: current.revisionNumber + 1,
+            status: TranscriptionStatus.COMMUNITY_CORRECTED,
+            transcriptionText: text.trim(),
+            language: current.language,
+            correctedByUserId: actor.id,
+            isCurrent: true,
+            pointsAwarded: 10,
+            correctionReason: reason || null,
+            generatedAt: current.generatedAt,
+            correctedAt: DateTime.now(),
+          },
+          { client: trx }
+        )
+        await notifyMember(trx, {
+          type: 'correction',
+          recipientId: video.userId,
+          actorId: actor.id,
+          videoId: video.id,
+        })
+        await recordCorrectionForDigest(trx, {
+          ownerId: video.userId,
+          actorId: actor.id,
+          revisionId: revision.id,
+        })
+        return { changed: true, revision } as const
       })
-
-      // Add points to user
-      auth.user.totalPoints += 10
-      await auth.user.save()
-
-      // Emit event for points system
-      await emitter.emit(
-        TranscriptionCorrected,
-        new TranscriptionCorrected(newTranscription, auth.user!)
-      )
+      if ('missing' in result)
+        return response.notFound({ error: 'No visible transcription to correct' })
+      if (result.changed) {
+        await emitter.emit(
+          TranscriptionCorrected,
+          new TranscriptionCorrected(result.revision, actor)
+        )
+      }
 
       // Redirect back for Inertia (stay in modal, page will reload via router.reload())
       return response.redirect().back()

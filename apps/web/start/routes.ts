@@ -266,6 +266,8 @@ router
     // Logout
     router.post('/logout', '#controllers/auth_controller.logout')
 
+    router.get('/notifications', '#controllers/notifications_controller.index')
+    router.patch('/notifications/:id/read', '#controllers/notifications_controller.read').where('id', router.matchers.uuid())
     router.get('/saved', '#controllers/saved_videos_controller.index')
     router.get('/moderation', '#controllers/video_reports_controller.index')
     router.patch('/moderation/:id', '#controllers/video_reports_controller.review').where('id', router.matchers.uuid())

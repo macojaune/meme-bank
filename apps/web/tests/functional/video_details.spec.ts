@@ -7,6 +7,7 @@ import { DateTime } from 'luxon'
 import User from '#models/user'
 import Video from '#models/video'
 import Person from '#models/person'
+import Notification from '#models/notification'
 import env from '#start/env'
 
 const origin = 'http://127.0.0.1:46388'
@@ -116,6 +117,53 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
       editor.login(videoEditor),
       member.login(videoMember),
     ])
+  })
+
+  test('notification inbox and read receipts belong to the recipient', async ({ assert }) => {
+    const user = await User.create({ email: randomUUID() + '@example.invalid', password })
+    const recipient = new Session()
+    await recipient.login(user)
+    const notification = await Notification.create({
+      userId: user.id,
+      actorId: ownedVideo.userId,
+      type: 'correction',
+      title: 'Transcription corrigée',
+      resourceType: 'video',
+      resourceId: privateVideo.id,
+    })
+    const endpoint = '/notifications/' + notification.id + '/read'
+    const inbox = async (session: Session) => {
+      const result = await session.request('/notifications', 'GET', undefined, true, true)
+      assert.equal(result.status, 200)
+      assert.include(result.headers.get('cache-control') ?? '', 'no-store')
+      return ((await result.json()) as {
+        props: { notifications: { id: string; isRead: boolean; video: {id: string} | null }[] }
+      }).props.notifications
+    }
+    const guest = await new Session().request('/notifications')
+    assert.equal(guest.status, 302)
+    assert.equal(guest.headers.get('location'), '/login')
+    const initial = await inbox(recipient)
+    assert.lengthOf(initial, 1)
+    assert.equal(initial[0].id, notification.id)
+    assert.isFalse(initial[0].isRead)
+    assert.isNull(initial[0].video)
+    assert.notInclude((await inbox(member)).map(item => item.id), notification.id)
+    assert.equal((await member.request(endpoint, 'PATCH', {})).status, 404)
+    await recipient.request(endpoint, 'PATCH', {}, false)
+    await notification.refresh()
+    assert.isFalse(notification.isRead)
+
+    await notification.merge({resourceId: ownedVideo.id}).save()
+    assert.equal((await inbox(recipient))[0].video?.id, ownedVideo.id)
+    assert.equal((await recipient.request(endpoint, 'PATCH', {})).headers.get('location'), '/notifications')
+    await notification.refresh()
+    const readAt = notification.readAt?.toMillis()
+    assert.isNumber(readAt)
+    assert.isTrue((await inbox(recipient))[0].isRead)
+    await recipient.request(endpoint, 'PATCH', {})
+    await notification.refresh()
+    assert.equal(notification.readAt?.toMillis(), readAt)
   })
 
   test('only the owner or configured metadata editor may change visible video details', async ({
@@ -543,6 +591,90 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     const removed=await member.request(endpoint,'POST',{})
     assert.deepEqual(await removed.json(),{success:true,isLiked:false,likeCount:before+1})
     await owner.request(endpoint,'POST',{})
+  })
+
+  test('member activity notifies its recipient once and keeps the two correction channels independent', async ({
+    assert,
+  }) => {
+    const author = await User.create({ email: randomUUID() + '@example.invalid', password })
+    const authorSession = new Session()
+    await authorSession.login(author)
+    const video = await Video.create({
+      userId: author.id,
+      title: 'Titre confidentiel',
+      filePath: 'qa/notify.mp4',
+      isPublished: true,
+      uploadDate: DateTime.now(),
+      skipAutoTranscription: true,
+    })
+    await db.table('video_transcriptions').insert({
+      id: randomUUID(),
+      video_id: video.id,
+      transcription_text: 'Initial',
+      generated_at: new Date(),
+      created_at: new Date(),
+    })
+    const rows = () => db.from('notifications').where('user_id', author.id).orderBy('created_at')
+    const base = '/api/v1/videos/' + video.id
+    const follow = '/members/' + author.id + '/follow'
+    const correct = (s: Session, text: string) =>
+      s.request(base + '/transcription/correct', 'POST', { text })
+    const entries = () =>
+      db
+        .from('correction_digest_entries as entry')
+        .join('correction_digests as digest', 'digest.id', 'entry.digest_id')
+        .where('digest.user_id', author.id)
+        .select('entry.revision_id')
+
+    for (let i = 0; i < 2; i++) await member.request(follow, 'POST', {})
+    await member.request(follow, 'DELETE', {})
+    await member.request(follow, 'POST', {})
+    for (let i = 0; i < 3; i++)
+      assert.equal((await member.request(base + '/like', 'POST', {})).status, 200)
+    assert.equal(
+      (await member.request(base + '/comments', 'POST', { content: 'Extrait privé' })).status,
+      201
+    )
+    assert.equal(
+      (await authorSession.request(base + '/comments', 'POST', { content: 'Mon commentaire' }))
+        .status,
+      201
+    )
+    const corrections = await Promise.all([correct(member, 'Corrigée'), correct(member, 'Corrigée')])
+    assert.isTrue(corrections.every((r) => r.status === 302 || r.status === 303))
+    await correct(authorSession, 'Correction personnelle')
+    const notes = await rows()
+    assert.deepEqual(notes.map((row) => row.type).sort(), ['comment', 'correction', 'follow', 'like'])
+    assert.isTrue(
+      notes.every(
+        (row) =>
+          row.actor_id !== author.id && !row.is_read && row.message === null && row.data === null
+      )
+    )
+    assert.notInclude(JSON.stringify(notes), 'Extrait privé')
+    assert.notInclude(JSON.stringify(notes), video.title)
+    assert.lengthOf(await entries(), 1)
+
+    await db.table('user_settings').insert({
+      id: randomUUID(),
+      user_id: author.id,
+      email_notifications: true,
+      in_app_notifications: false,
+      created_at: new Date(),
+    })
+    await correct(member, 'E-mail seulement')
+    assert.lengthOf(await rows(), 4)
+    assert.lengthOf(await entries(), 2)
+    await db
+      .from('user_settings')
+      .where('user_id', author.id)
+      .update({ email_notifications: false, in_app_notifications: true })
+    await correct(member, 'Application seulement')
+    assert.lengthOf(await rows(), 5)
+    assert.lengthOf(await entries(), 2)
+    await video.merge({ isPublished: false }).save()
+    assert.equal((await correct(member, 'Correction refusée')).status, 404)
+    assert.lengthOf(await rows(), 5)
   })
 
 })

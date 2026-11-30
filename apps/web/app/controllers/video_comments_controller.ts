@@ -3,6 +3,8 @@ import vine from '@vinejs/vine'
 import Comment from '#models/comment'
 import Video from '#models/video'
 import UserSetting from '#models/user_setting'
+import db from '@adonisjs/lucid/services/db'
+import { notifyMember } from '#services/member_notification'
 import { canViewVideo } from '#services/video_access'
 
 const validateContent = vine.compile(
@@ -61,7 +63,23 @@ export default class VideoCommentsController {
     if (!video) return ctx.response.notFound()
     if (!(await commentsOpen(video))) return ctx.response.forbidden()
     const { content } = await ctx.request.validateUsing(validateContent)
-    const comment = await Comment.create({ videoId: video.id, userId: ctx.auth.user!.id, content })
+    const actorId = ctx.auth.user!.id
+    const comment = await db.transaction(async (trx) => {
+      const current = await Video.query({ client: trx }).where('id', video.id).forUpdate().first()
+      if (!current || !canViewVideo(current, actorId)) return null
+      const created = await Comment.create(
+        { videoId: current.id, userId: actorId, content },
+        { client: trx }
+      )
+      await notifyMember(trx, {
+        type: 'comment',
+        recipientId: current.userId,
+        actorId,
+        videoId: current.id,
+      })
+      return created
+    })
+    if (!comment) return ctx.response.notFound()
     await comment.load('user', (query) => query.select('id', 'full_name'))
     return ctx.response.created(present(comment, ctx.auth.user!.id))
   }
