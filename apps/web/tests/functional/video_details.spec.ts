@@ -530,4 +530,19 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.equal((await session.request('/api/v1/videos/'+shared.id+'/details')).status,401)
   })
 
+  test('updates the video like and its counter together and refuses an unprotected write', async ({ assert }) => {
+    const endpoint = '/api/v1/videos/' + ownedVideo.id + '/like'
+    assert.equal((await member.request(endpoint, 'POST', {}, false)).status, 419)
+    assert.equal((await member.request('/api/v1/videos/'+privateVideo.id+'/like','POST',{})).status,404)
+    await ownedVideo.refresh()
+    const before = ownedVideo.likeCount
+    const results = await Promise.all([member.request(endpoint,'POST',{}), owner.request(endpoint,'POST',{})])
+    assert.deepEqual(results.map(r => r.status), [200,200])
+    await ownedVideo.refresh()
+    assert.equal(ownedVideo.likeCount,before+2)
+    const removed=await member.request(endpoint,'POST',{})
+    assert.deepEqual(await removed.json(),{success:true,isLiked:false,likeCount:before+1})
+    await owner.request(endpoint,'POST',{})
+  })
+
 })
