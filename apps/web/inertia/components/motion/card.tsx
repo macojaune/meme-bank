@@ -34,7 +34,7 @@ const INSET_CLASS: Record<CardSize, string> = {
  */
 export const CARD_TARGET_CLASS = "after:absolute after:inset-0";
 
-export interface CardProps extends ComponentPropsWithRef<"div"> {
+export interface CardProps extends ComponentPropsWithRef<typeof motion.div> {
   /** Default "outlined". */
   variant?: CardVariant;
   /** Spacing for every part. Default "default". */
@@ -104,7 +104,7 @@ export function Card({
   return (
     <CardSizeContext.Provider value={size}>
       <motion.div
-        {...(props as React.ComponentProps<typeof motion.div>)}
+        {...props}
         onPointerDown={press}
         // Only an interactive card carries the scale, so a plain one keeps
         // any transform the caller gives it.

@@ -8,7 +8,6 @@ interface TranscriptionEditorProps {
 }
 
 export default function TranscriptionEditor({
-  videoId,
   initialText,
   onCancel,
   onSubmit,

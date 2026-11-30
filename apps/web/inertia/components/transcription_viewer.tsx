@@ -17,10 +17,9 @@ interface Transcription {
   correctedByUserId: string | null
 }
 
-export default function TranscriptionViewer({ videoId, isOwner }: TranscriptionViewerProps) {
+export default function TranscriptionViewer({ videoId }: TranscriptionViewerProps) {
   const [transcription, setTranscription] = useState<Transcription | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [editedText, setEditedText] = useState('')
   const [originalText, setOriginalText] = useState('')
@@ -40,8 +39,8 @@ export default function TranscriptionViewer({ videoId, isOwner }: TranscriptionV
         setEditedText(data.data.text)
         setOriginalText(data.data.text)
       }
-    } catch (err) {
-      setError('Transcription non disponible')
+    } catch {
+      // Render the existing empty state when the transcript is unavailable.
     } finally {
       setLoading(false)
     }
@@ -76,7 +75,6 @@ export default function TranscriptionViewer({ videoId, isOwner }: TranscriptionV
         },
         onError: (errors) => {
           console.error('Correction error:', errors)
-          setError('Erreur lors de la soumission')
         },
       }
     )

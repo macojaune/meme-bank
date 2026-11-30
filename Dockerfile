@@ -52,7 +52,7 @@ COPY apps/web/ apps/web/
 RUN ln -s /workspace/apps/web /app
 
 # Build the application and fail the image build on TypeScript errors
-RUN pnpm --filter @memebank/web build
+RUN pnpm --filter @memebank/web typecheck:inertia && pnpm --filter @memebank/web build
 
 # Adonis resolves the Vite manifest and other production assets from the
 # compiled application root.

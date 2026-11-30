@@ -1,3 +1,4 @@
+import type User from '#models/user'
 import { Head, Link, router } from '@inertiajs/react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import VideoCard from '../components/video_card'
@@ -42,10 +43,7 @@ interface GalleryProps {
   userId: string
   likedVideoIds: string[]
   auth: {
-    user: {
-      id: number
-      fullName: string
-    }
+    user: Pick<User, 'id' | 'fullName'>
     isLoggedIn: boolean
   }
 }
@@ -91,7 +89,6 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
   const [hasMore, setHasMore] = useState(
     videos?.meta && videos.meta.currentPage < videos.meta.lastPage
   )
-  const [loading, setLoading] = useState(false)
   const [isSearching, setIsSearching] = useState(false)
   const [selectedVideo, setSelectedVideo] = useState<Video | null>(null)
   const [sharedError, setSharedError] = useState('')
@@ -223,27 +220,6 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
     })
   }
 
-  const loadMoreVideos = useCallback(async () => {
-    if (loading || !hasMore) return
-    setLoading(true)
-    try {
-      const nextPage = page + 1
-      const response = await fetch(`/api/v1/videos?page=${nextPage}&limit=20`)
-      const data = await response.json()
-      if (data.data && data.data.length > 0) {
-        setVideoList((prev) => [...prev, ...data.data])
-        setPage(nextPage)
-        setHasMore(nextPage < data.meta.lastPage)
-      } else {
-        setHasMore(false)
-      }
-    } catch (error) {
-      console.error('Error loading more:', error)
-    } finally {
-      setLoading(false)
-    }
-  }, [loading, hasMore, page])
-
   const [isMounted, setIsMounted] = useState(false)
 
   // Initial load - read URL params and perform search
@@ -294,7 +270,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
     if (!isMounted) return
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loading && !isSearching) {
+        if (entries[0].isIntersecting && hasMore && !isSearching) {
           performSearch(page + 1, true)
         }
       },
@@ -302,7 +278,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
     )
     if (observerRef.current) observer.observe(observerRef.current)
     return () => observer.disconnect()
-  }, [hasMore, loading, isMounted, page, isSearching])
+  }, [hasMore, isMounted, page, isSearching])
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -348,7 +324,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
                   onClick={() => setShowUserMenu(!showUserMenu)}
                   className="w-10 h-10 bg-white border-4 border-black rounded-full font-black text-sm flex items-center justify-center hover:bg-gray-100 transition-colors"
                 >
-                  {getInitials(auth.user.fullName)}
+                  {getInitials(auth.user.fullName ?? '')}
                 </button>
 
                 {showUserMenu && (
@@ -497,19 +473,8 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
                 ))}
               </div>
 
-              {/* Loading more */}
-              {loading && (
-                <div className="text-center py-8">
-                  <div className="inline-flex items-center gap-1">
-                    <div className="w-3 h-3 bg-yellow-400 border-2 border-black animate-pulse"></div>
-                    <div className="w-3 h-3 bg-yellow-400 border-2 border-black animate-pulse delay-75"></div>
-                    <div className="w-3 h-3 bg-yellow-400 border-2 border-black animate-pulse delay-150"></div>
-                  </div>
-                </div>
-              )}
-
               {/* Observer target */}
-              {isMounted && hasMore && !loading && <div ref={observerRef} className="h-4"></div>}
+              {isMounted && hasMore && <div ref={observerRef} className="h-4"></div>}
             </>
           )}
         </main>

@@ -1,3 +1,4 @@
+import type User from '#models/user'
 import { Head, router, Link } from '@inertiajs/react'
 import { useState } from 'react'
 import { Button, ButtonLink } from '~/components/motion/button/base'
@@ -40,11 +41,7 @@ interface UserStats {
 
 interface DashboardProps {
   auth: {
-    user: {
-      id: number
-      email: string
-      fullName: string
-    }
+    user: Pick<User, 'id' | 'fullName' | 'email'>
     isLoggedIn: boolean
   }
   stats: UserStats

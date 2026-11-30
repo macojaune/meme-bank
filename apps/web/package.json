@@ -11,7 +11,8 @@
     "test": "node ../../ace.js test",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && pnpm run typecheck:inertia",
+    "typecheck:inertia": "tsc --noEmit -p inertia",
     "scrape:flourish-electoral-lists": "node scripts/scrape-flourish-electoral-lists.mjs"
   },
   "imports": {
@@ -87,6 +88,7 @@
     "@vinejs/vine": "^3.0.1",
     "axios": "^1.20.0",
     "bullmq": "^5.67.2",
+    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dotenv": "^17.3.1",
     "drizzle-orm": "^1.0.0-beta.15-859cf75",
