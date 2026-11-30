@@ -285,6 +285,10 @@ router
     router.delete('/members/:id/follow', '#controllers/member_follows_controller.destroy').where('id', router.matchers.uuid())
     router.get('/members/:id/:kind', '#controllers/member_follows_controller.index').where('id', router.matchers.uuid()).where('kind', /followers|following/)
 
+    router.get('/settings', '#controllers/account_settings_controller.show')
+    router.patch('/settings/preferences', '#controllers/account_settings_controller.preferences')
+    router.patch('/settings/password', '#controllers/account_settings_controller.password')
+    router.delete('/settings/account', '#controllers/account_settings_controller.destroy')
     router.get('/profile', '#controllers/member_profiles_controller.show')
     router.patch('/profile', '#controllers/member_profiles_controller.update')
     router.get('/members/:id', '#controllers/member_profiles_controller.show').where('id', router.matchers.uuid())

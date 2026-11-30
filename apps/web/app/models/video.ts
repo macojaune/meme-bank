@@ -27,7 +27,7 @@ export default class Video extends BaseModel {
   declare id: string
 
   @column()
-  declare userId: string
+  declare userId: string | null
 
   @column({ serializeAs: null })
   declare remixedFromVideoId: string | null

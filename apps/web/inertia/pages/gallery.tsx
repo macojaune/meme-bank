@@ -25,7 +25,7 @@ interface Video {
   createdAt: string
   viewCount: number
   likeCount: number
-  userId: string
+  userId: string | null
   isPublished: boolean
   skipAutoTranscription?: boolean
   persons?: Person[]

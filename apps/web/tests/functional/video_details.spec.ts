@@ -492,4 +492,42 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.deepEqual(await saved(member),[])
   })
 
+  test('account settings require the current password and preserve anonymous shared videos', async ({ assert }) => {
+    const user = await User.create({email: randomUUID()+'@example.invalid', fullName:'Ancien auteur',password})
+    const session = new Session()
+    await session.login(user)
+    const fields = {userId:user.id,title:'Archive',filePath:'qa/archive.mp4',uploadDate:DateTime.now(),skipAutoTranscription:true}
+    const shared = await Video.create({...fields,isPublished:true})
+    const draft = await Video.create({...fields,isPublished:false})
+    const prefs = {emailNotifications:false, allowComments:false}
+    assert.equal((await session.request('/settings/preferences','PATCH',prefs,false)).status,419)
+    assert.equal((await session.request('/settings/preferences','PATCH',prefs)).status,204)
+    const saved = await db.from('user_settings').where('user_id',user.id).firstOrFail()
+    assert.isFalse(saved.email_notifications)
+    assert.equal((await member.request('/api/v1/videos/'+shared.id+'/comments','POST',{content:'Commentaire'})).status,403)
+    const newPass = randomUUID()
+    const credentials = {currentPassword:password,password:newPass,passwordConfirmation:newPass}
+    assert.equal((await session.request('/settings/password','PATCH',{...credentials,currentPassword:'incorrect'})).status,422)
+    assert.equal((await session.request('/settings/password','PATCH',credentials)).status,204)
+    const endpoint = '/settings/account'
+    assert.equal((await session.request(endpoint,'DELETE',{currentPassword:password,confirmed:true})).status,422)
+    assert.equal((await session.request(endpoint,'DELETE',{currentPassword:newPass,confirmed:false})).status,422)
+    assert.equal((await session.request(endpoint,'DELETE',{currentPassword:newPass,confirmed:true},false)).status,419)
+    assert.isNotNull(await User.find(user.id))
+    assert.equal((await session.request(endpoint,'DELETE',{currentPassword:newPass,confirmed:true})).status,204)
+    assert.isNull(await User.find(user.id))
+    assert.isNull(await db.from('user_settings').where('user_id',user.id).first())
+    await shared.refresh()
+    await draft.refresh()
+    assert.isNull(shared.userId)
+    assert.isTrue(shared.isPublished)
+    assert.isNull(draft.userId)
+    assert.isFalse(draft.isPublished)
+    assert.equal((await member.request('/members/'+user.id)).status,404)
+    assert.equal((await member.request('/api/v1/videos/'+shared.id+'/details')).status,200)
+    assert.equal((await member.request('/api/v1/videos/'+draft.id+'/details')).status,404)
+    assert.equal((await member.request('/videos/'+shared.id,'DELETE',{})).status,403)
+    assert.equal((await session.request('/api/v1/videos/'+shared.id+'/details')).status,401)
+  })
+
 })

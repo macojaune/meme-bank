@@ -37,6 +37,7 @@ export default class HttpExceptionHandler extends ExceptionHandler {
       invalidCsrf &&
       ((ctx.request.method() === 'PATCH' && endpoint === '/api/v1/videos/:id/details') ||
         (ctx.request.method() === 'POST' && endpoint === '/api/v1/videos/:id/remixes') ||
+        endpoint?.startsWith('/settings/') ||
         endpoint === '/api/v1/videos/:id/bookmark' ||
         endpoint === '/api/v1/videos/:id/reports' ||
         endpoint === '/api/v1/search/history' ||

@@ -26,7 +26,7 @@ interface Video {
   skipAutoTranscription?: boolean
   region: string | null
   createdAt: string
-  userId: string
+  userId: string | null
 }
 
 type VideoDetailsResponse = VideoDetails & {
@@ -567,7 +567,8 @@ function VideoModalContent({
     return () => controller.abort()
   }, [initialDetails, video.id])
 
-  const isOwner = video.userId === userId
+  const ownerId = details ? details.video.userId : video.userId
+  const isOwner = ownerId === userId
   const region = getRegionDisplay(details ? details.region : video.region)
 
   const handleDownload = async (videoId: string) => {
@@ -623,12 +624,13 @@ function VideoModalContent({
               {(details?.title ?? video.title) || 'Sans titre'}
             </h2>
 
-            <Link
-              href={'/members/' + video.userId}
-              className="mb-3 inline-block font-bold underline"
-            >
-              Profil du membre qui a ajouté ce mème
-            </Link>
+            {ownerId ? (
+              <Link href={'/members/' + ownerId} className="mb-3 inline-block font-bold underline">
+                Profil du membre qui a ajouté ce mème
+              </Link>
+            ) : (
+              <p className="mb-3 font-bold">Auteur supprimé</p>
+            )}
 
             <div className="flex flex-wrap gap-2">
               <span className="px-3 py-1 bg-black text-white font-bold text-sm uppercase whitespace-nowrap">

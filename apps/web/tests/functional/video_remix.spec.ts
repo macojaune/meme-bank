@@ -411,6 +411,6 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     const failed = await waitFor(id, 'failed', ownerSession)
     assert.isNull(failed.videoId)
     assert.include(failed.error, 'dépasse la durée')
-    assert.lengthOf(await Video.query().where('user_id', privateSource.userId), 1)
+    assert.lengthOf(await Video.query().where('user_id', privateSource.userId!), 1)
   }).timeout(60_000)
 })

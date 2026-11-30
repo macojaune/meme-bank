@@ -41,6 +41,7 @@ export default function MemberProfile({
           >
             <Link href="/dashboard">Mon compte</Link>
             <Link href="/gallery">Galerie</Link>
+            {own && <Link href="/settings">Paramètres du compte</Link>}
           </nav>
           <section className="space-y-4 border-4 border-black bg-white p-5 shadow-neo sm:p-8">
             <h1 className="break-words text-3xl font-black uppercase sm:text-5xl">{member.name}</h1>
