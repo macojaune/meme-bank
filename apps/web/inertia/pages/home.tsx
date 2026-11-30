@@ -1,3 +1,4 @@
+import { publicHome, siteName, siteDescription } from '../../shared/public_site'
 import { Head, Link } from '@inertiajs/react'
 import { FormEvent, useRef, useState } from 'react'
 import GalleryPreview, { type PreviewVideo } from '../components/gallery_preview'
@@ -79,10 +80,25 @@ export default function Home({
   return (
     <>
       <Head title="Tous nos mèmes, sans chercher 3 heures">
-        <meta
-          name="description"
-          content="MemeBank rassemble les mèmes vidéo des Antilles-Guyane pour les retrouver, les regarder et les transmettre sans perdre la rèf."
-        />
+        <meta name="description" content={siteDescription} />
+        <link rel="canonical" href={publicHome} />
+        <meta property="og:type" content="website" />
+        <meta property="og:locale" content="fr_FR" />
+        <meta property="og:site_name" content={siteName} />
+        <meta property="og:title" content="MemeBank · Les mèmes des Antilles-Guyane" />
+        <meta property="og:description" content={siteDescription} />
+        <meta property="og:url" content={publicHome} />
+        <meta property="og:image" content={publicHome + 'memebank-icon.png'} />
+        <meta property="og:image:alt" content={siteName} />
+        <meta name="twitter:card" content="summary" />
+        <script type="application/ld+json">{JSON.stringify({
+          '@context': 'https://schema.org',
+          '@type': 'WebSite',
+          name: siteName,
+          url: publicHome,
+          inLanguage: 'fr',
+          description: siteDescription,
+        })}</script>
       </Head>
 
       <a href="#main-content" className="skip-link">Aller au contenu principal</a>

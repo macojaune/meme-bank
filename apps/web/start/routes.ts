@@ -7,6 +7,7 @@
 |
 */
 
+import { publicHome, publicHost } from '../shared/public_site.js'
 import { middleware } from '#start/kernel'
 import { processingStage } from '../shared/video_processing.js'
 import { canViewVideo } from '#services/video_access'
@@ -19,6 +20,17 @@ import transmit from '@adonisjs/transmit/services/main'
 transmit.registerRoutes((route) => route.use(middleware.apiAuth()))
 
 router.get('/health', async ({ response }) => response.ok({ status: 'ok' }))
+
+// Only the public landing belongs in search results.
+router.get('/robots.txt', ({ request, response }) => {
+  response.type('text/plain')
+  if (request.hostname() !== publicHost) return 'User-agent: *\nDisallow: /\n'
+  return `User-agent: *\nAllow: /$\nAllow: /assets/\nAllow: /sitemap.xml\nAllow: /memebank-icon.png\nDisallow: /\nSitemap: ${publicHome}sitemap.xml\n`
+})
+router.get('/sitemap.xml', ({ response }) => {
+  response.type('application/xml')
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${publicHome}</loc></url></urlset>`
+})
 
 // Preserve a member's shared destination across sign-in. The UUID matcher limits
 // the session value to a video identifier; the details endpoint enforces visibility.

@@ -35,6 +35,7 @@ server.use([
  * requests with a registered route.
  */
 router.use([
+  () => import('#middleware/search_index_middleware'),
   () => import('#middleware/cleanup_video_upload_middleware'),
   () => import('@adonisjs/core/bodyparser_middleware'),
   () => import('@adonisjs/session/session_middleware'),
