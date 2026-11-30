@@ -227,6 +227,10 @@ router
     router.post('/videos/:videoId/persons', '#controllers/persons_controller.sync')
     router.delete('/videos/:videoId/persons', '#controllers/persons_controller.detach')
 
+    router.get('/search/history', '#controllers/search_history_controller.index')
+    router.post('/search/history', '#controllers/search_history_controller.store')
+    router.delete('/search/history', '#controllers/search_history_controller.destroy')
+
     // Search routes
     router.get('/persons/:personId/videos', '#controllers/search_controller.byPerson')
 

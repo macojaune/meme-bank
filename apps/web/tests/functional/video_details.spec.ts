@@ -410,4 +410,40 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     await owner.request(path, 'DELETE', {})
     assert.equal((await owner.request(path)).status, 404)
   })
+  test('filters gallery results and keeps individual search history private', async ({assert}) => {
+    const history = '/api/v1/search/history'
+    const catalog = '/api/v1/search'
+    const readHistory = async (session:Session) => await (await session.request(history)).json() as {recent:string[];trending:string[]}
+    const results = async (query:string) => await (await member.request(catalog+query)).json() as {data:{id:string}[]}
+    assert.equal((await new Session().request(history)).status,401)
+    assert.equal((await member.request(history,'POST',{term:'secret'},false)).status,419)
+    assert.equal((await member.request(catalog+'?since=2026-02-30')).status,400)
+    assert.equal((await member.request(catalog+'?minViews=-1')).status,400)
+    await ownedVideo.merge({ viewCount: 42, region:'guyane' }).save()
+    const filters = '?region=guyane&minViews=42&since=2020-01-01&sortBy=views'
+    const first = await results(filters)
+    assert.include(first.data.map((v:{id:string})=>v.id),ownedVideo.id)
+    const empty=await results(filters.replace('42','43'))
+    assert.notInclude(empty.data.map((v:{id:string})=>v.id),ownedVideo.id)
+    const term = 'Expression personnelle'
+    await owner.request(history,'POST',{term})
+    await owner.request(history,'POST',{term})
+    assert.deepEqual((await readHistory(owner)).recent,[term.toLowerCase()])
+    assert.deepEqual((await readHistory(member)).recent,[])
+    // A published catalog label may trend; shared free text never does.
+    const categoryId = randomUUID()
+    await db.table('categories').insert({id:categoryId,name:'Collection test',slug:categoryId,created_at:new Date()})
+    await db.table('video_categories').insert({id:randomUUID(),video_id:ownedVideo.id,category_id:categoryId,created_at:new Date()})
+    for (const session of [owner,member]) {
+      await session.request(history,'POST',{term:'Collection test'})
+      await session.request(history,'POST',{term})
+    }
+    const popular=await readHistory(editor)
+    assert.deepEqual(popular.trending,['Collection test'])
+    assert.deepEqual(popular.recent,[])
+    assert.equal((await owner.request(history,'DELETE',{})).status,204)
+    assert.deepEqual((await readHistory(owner)).recent,[])
+    assert.include((await readHistory(member)).recent,term.toLowerCase())
+  })
+
 })

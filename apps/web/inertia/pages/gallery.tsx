@@ -1,3 +1,4 @@
+import axios from 'axios'
 import type User from '#models/user'
 import { Head, Link, router } from '@inertiajs/react'
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -50,6 +51,8 @@ interface GalleryProps {
 }
 
 interface FilterState {
+  since: string
+  minViews: string
   query: string
   region: string
   sortBy: 'newest' | 'oldest' | 'views' | 'likes'
@@ -63,8 +66,10 @@ const REGIONS = [
 ]
 
 const SORT_OPTIONS = [
-  { id: 'newest', name: 'RECENTS', icon: '🕒' },
-  { id: 'likes', name: 'TOP RATED', icon: '⭐' },
+  { id: 'newest', name: 'Récents', icon: '🕒' },
+  { id: 'oldest', name: 'Anciens', icon: '⌛' },
+  { id: 'views', name: 'Plus vus', icon: '👁' },
+  { id: 'likes', name: 'Plus aimés', icon: '⭐' },
 ]
 
 const SearchIcon = () => (
@@ -119,19 +124,35 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
 
   const [filters, setFilters] = useState<FilterState>({
     query: '',
+    since: '',
+    minViews: '',
     region: '',
     sortBy: 'newest',
   })
 
+  const appliedFilters = useRef(filters)
+  const [suggestions, setSuggestions] = useState<{ recent: string[]; trending: string[] }>({ recent: [], trending: [] })
+  const [historyError, setHistoryError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    axios.get('/api/v1/search/history', { signal: controller.signal })
+      .then(response => setSuggestions(response.data))
+      .catch(() => { if (!controller.signal.aborted) setHistoryError('Historique indisponible.') })
+    return () => controller.abort()
+  }, [])
   const performSearch = async (pageNum = 1, append = false, activeFilters = filters) => {
+    if (!append) appliedFilters.current = activeFilters
     if (abortControllerRef.current) {
       abortControllerRef.current.abort()
     }
-    abortControllerRef.current = new AbortController()
+    const controller = new AbortController()
+    abortControllerRef.current = controller
 
     setIsSearching(true)
     try {
       const params = new URLSearchParams({ includeOwnImports: '1' })
+      if (activeFilters.since) params.set('since', activeFilters.since)
+      if (activeFilters.minViews) params.set('minViews', activeFilters.minViews)
       if (activeFilters.query) params.append('q', activeFilters.query)
       if (activeFilters.region) params.append('region', activeFilters.region)
       params.append('sortBy', activeFilters.sortBy)
@@ -139,14 +160,14 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
       params.append('limit', '20')
 
       const response = await fetch(`/api/v1/search?${params}`, {
-        signal: abortControllerRef.current.signal,
+        signal: controller.signal,
       })
 
       if (!response.ok) throw new Error('Search failed')
 
       const data = await response.json()
 
-      if (data.data) {
+      if (!controller.signal.aborted && data.data) {
         if (append) {
           setVideoList((prev) => [...prev, ...data.data])
         } else {
@@ -160,7 +181,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
         console.error('Search error:', error)
       }
     } finally {
-      setIsSearching(false)
+      if (!controller.signal.aborted) setIsSearching(false)
     }
   }
 
@@ -231,41 +252,11 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
     const region = urlParams.get('region') || ''
     const sortBy = (urlParams.get('sortBy') as FilterState['sortBy']) || 'newest'
 
-    setFilters({
-      query,
-      region,
-      sortBy,
-    })
-
-    // Perform search with URL params directly
-    const doSearch = async () => {
-      const params = new URLSearchParams({ includeOwnImports: '1' })
-      if (query) params.append('q', query)
-      if (region) params.append('region', region)
-      params.append('sortBy', sortBy)
-      params.append('page', '1')
-      params.append('limit', '20')
-
-      try {
-        setIsSearching(true)
-        const response = await fetch(`/api/v1/search?${params}`)
-        if (response.ok) {
-          const data = await response.json()
-          if (data.data) {
-            setVideoList(data.data)
-            setPage(1)
-            setHasMore(data.meta && 1 < data.meta.lastPage)
-          }
-        }
-      } catch (error) {
-        console.error('Search error:', error)
-      } finally {
-        setIsSearching(false)
-        setIsMounted(true)
-      }
-    }
-
-    doSearch()
+    const initial = { query, region, sortBy, since: urlParams.get('since') || '', minViews: urlParams.get('minViews') || '' }
+    setFilters(initial)
+    let mounted = true
+    void performSearch(1, false, initial).finally(() => { if (mounted) setIsMounted(true) })
+    return () => { mounted = false; abortControllerRef.current?.abort() }
   }, [])
 
   useEffect(() => {
@@ -273,7 +264,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting && hasMore && !isSearching) {
-          performSearch(page + 1, true)
+          performSearch(page + 1, true, appliedFilters.current)
         }
       },
       { threshold: 0.1 }
@@ -282,11 +273,16 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
     return () => observer.disconnect()
   }, [hasMore, isMounted, page, isSearching])
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    setVideoList([])
+  const submitSearch = (next: FilterState) => {
+    setFilters(next)
     setPage(1)
-    performSearch(1, false)
+    void performSearch(1, false, next)
+    const term = next.query.trim()
+    if (term.length >= 2 && term.length <= 120) {
+      axios.post('/api/v1/search/history', { term })
+        .then(response => { setSuggestions(response.data); setHistoryError('') })
+        .catch(() => setHistoryError('Cette recherche n’a pas pu être enregistrée dans ton historique.'))
+    }
   }
 
   const getInitials = (name: string) => {
@@ -365,7 +361,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
           {/* COMMAND CENTER */}
           <div className="max-w-full mx-auto px-4 pb-4">
             {/* Search Bar */}
-            <form role="search" onSubmit={handleSearchSubmit} className="mb-4">
+            <form role="search" onSubmit={(event) => { event.preventDefault(); submitSearch(filters) }} className="mb-4">
               <div className="flex">
                 <div className="flex-1 bg-white border-4 border-black border-r-0 p-1">
                   <div className="flex items-center h-full px-3">
@@ -387,6 +383,33 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
                   CHERCHER
                 </button>
               </div>
+              <details className="mt-2">
+                <summary className="w-fit cursor-pointer font-bold underline">Filtres et historique</summary>
+                <div className="mt-2 flex flex-wrap items-end gap-3">
+                  <label className="grid font-bold">Ajouté depuis le
+                    <input className="border-2 border-black px-2" type="date" value={filters.since} onChange={e => setFilters({...filters, since:e.target.value})} />
+                  </label>
+                  <label className="grid font-bold">Vues minimum
+                    <input className="w-32 border-2 border-black px-2" type="number" min="0" max="999999999" value={filters.minViews} onChange={e => setFilters({...filters, minViews:e.target.value})} />
+                  </label>
+                </div>
+                {[['Recherches récentes', suggestions.recent], ['Catégories recherchées cette semaine', suggestions.trending]].map(([label, terms]) => (
+                  Array.isArray(terms) && terms.length > 0 && <div key={String(label)} className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className="font-bold">{label}</span>
+                    {terms.map(term => <button key={term} type="button" className="border-2 border-black bg-yellow-200 px-2" onClick={() => submitSearch({...filters, query:term})}>{term}</button>)}
+                  </div>
+                ))}
+                {suggestions.recent.length > 0 && <button type="button" className="mt-2 underline" onClick={async () => {
+                  try {
+                    await axios.delete('/api/v1/search/history')
+                    setSuggestions((current) => ({...current, recent:[]}))
+                    const response = await axios.get('/api/v1/search/history')
+                    setSuggestions(response.data)
+                    setHistoryError('')
+                  } catch { setHistoryError('Impossible d’actualiser l’historique.') }
+                }}>Effacer mon historique</button>}
+                {historyError && <p role="alert">{historyError}</p>}
+              </details>
             </form>
 
             {/* Filter Pills */}
@@ -419,7 +442,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
               <div className="w-px h-6 bg-black hidden sm:block"></div>
 
               {/* Sort */}
-              <div role="group" aria-label="Ordre des vidéos" className="flex gap-1">
+              <div role="group" aria-label="Ordre des vidéos" className="flex flex-wrap gap-1">
                 {SORT_OPTIONS.map((option) => (
                   <button
                     key={option.id}
