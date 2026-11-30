@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "MemeBank DEV",
+    "slug": "memebank-dev",
+    "version": "0.1.0",
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.marvinl.memebank.dev",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Choisis une vidéo à ajouter à MemeBank.",
+        "NSCameraUsageDescription": "Filme une vidéo à ajouter à MemeBank.",
+        "NSMicrophoneUsageDescription": "Enregistre le son de la vidéo que tu filmes."
+      }
+    },
+    "android": { "package": "com.marvinl.memebank.dev" }
+  }
+}
