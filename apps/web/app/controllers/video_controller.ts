@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import Video from '#models/video'
 import { videoAssetUrl } from '#utils/url_helper'
 import Like from '#models/like'
+import db from '@adonisjs/lucid/services/db'
 import { homePreview } from '#services/home_preview'
 import { videoAssetBytes, openVideoAsset, videoDisk } from '#services/video_storage'
 import { canViewVideo } from '#services/video_access'
@@ -266,47 +267,18 @@ export default class VideoUploadController {
    * Toggle like on/off for a video
    */
   async toggleLike({ params, response, auth }: HttpContext) {
-    try {
-      const video = await Video.findOrFail(params.id)
-
-      if (!canViewVideo(video, auth.user?.id)) return response.notFound()
-
-      // Check if user already liked the video
-      const existingLike = await Like.query()
-        .where('user_id', auth.user!.id)
-        .where('video_id', video.id)
-        .first()
-
-      let isLiked: boolean
-      if (existingLike) {
-        // Unlike: remove the like and decrement likeCount
-        await existingLike.delete()
-        video.likeCount--
-        await video.save()
-        isLiked = false
-      } else {
-        // Like: create new like and increment likeCount
-        await Like.create({
-          userId: auth.user!.id,
-          videoId: video.id,
-        })
-        video.likeCount++
-        await video.save()
-        isLiked = true
-      }
-
-      // Return JSON instead of redirect for AJAX requests
-      return response.ok({
-        success: true,
-        isLiked,
-        likeCount: video.likeCount,
-      })
-    } catch (error) {
-      return response.internalServerError({
-        success: false,
-        error: 'Failed to toggle like',
-      })
-    }
+    const result = await db.transaction(async (trx) => {
+      const video = await Video.query({ client: trx }).where('id', params.id).forUpdate().first()
+      if (!video || !canViewVideo(video, auth.user!.id)) return null
+      const existing = await Like.query({ client: trx })
+        .where('user_id', auth.user!.id).where('video_id', video.id).first()
+      if (existing) await existing.delete()
+      else await Like.create({ userId: auth.user!.id, videoId: video.id }, { client: trx })
+      video.likeCount = Math.max(0, (video.likeCount ?? 0) + (existing ? -1 : 1))
+      await video.save()
+      return { success: true, isLiked: !existing, likeCount: video.likeCount }
+    })
+    return result ? response.ok(result) : response.notFound()
   }
 
   /**

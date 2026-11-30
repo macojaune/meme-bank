@@ -97,6 +97,8 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
   )
   const [isSearching, setIsSearching] = useState(false)
   const [selectedVideo, setSelectedVideo] = useState<Video | null>(null)
+  const pendingLikes = useRef(new Set<string>())
+  const [likeError, setLikeError] = useState('')
   const [sharedError, setSharedError] = useState('')
   useEffect(() => {
     const url = new URL(window.location.href)
@@ -187,45 +189,30 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
 
   const handleVideoClick = (video: Video) => setSelectedVideo(video)
 
-  const handleLike = useCallback(
-    async (videoId: string, e: React.MouseEvent) => {
-      e.stopPropagation()
-      const videoIdStr = String(videoId)
-      const isLiked = userLikes.has(videoIdStr)
-
-      setUserLikes((prev) => {
-        const newSet = new Set(prev)
-        isLiked ? newSet.delete(videoIdStr) : newSet.add(videoIdStr)
-        return newSet
-      })
-
-      setVideoList((prev) =>
-        prev.map((v) => {
-          if (v.id === videoId) {
-            return { ...v, likeCount: isLiked ? v.likeCount - 1 : v.likeCount + 1 }
-          }
-          return v
-        })
+  const handleLike = useCallback(async (videoId: string, event: React.MouseEvent) => {
+    event.stopPropagation()
+    if (pendingLikes.current.has(videoId)) return
+    pendingLikes.current.add(videoId)
+    setLikeError('')
+    try {
+      const { data } = await axios.post<{ isLiked: boolean; likeCount: number }>(
+        '/api/v1/videos/' + videoId + '/like', {}, { headers: { Accept: 'application/json' } }
       )
-
-      try {
-        const response = await fetch(`/api/v1/videos/${videoId}/like`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-        })
-        if (!response.ok) throw new Error('Like failed')
-      } catch (error) {
-        console.error('Like error:', error)
-        setUserLikes((prev) => {
-          const newSet = new Set(prev)
-          isLiked ? newSet.add(videoIdStr) : newSet.delete(videoIdStr)
-          return newSet
-        })
-      }
-    },
-    [userLikes]
-  )
+      setUserLikes((previous) => {
+        const next = new Set(previous)
+        if (data.isLiked) next.add(videoId)
+        else next.delete(videoId)
+        return next
+      })
+      setVideoList(previous => previous.map(video =>
+        video.id === videoId ? { ...video, likeCount: data.likeCount } : video
+      ))
+    } catch {
+      setLikeError('Ton « J’aime » n’a pas pu être enregistré. Réessaie.')
+    } finally {
+      pendingLikes.current.delete(videoId)
+    }
+  }, [])
 
   const handlePersonClick = (person: Person) => {
     const next = { ...filters, query: person.name }
@@ -473,6 +460,7 @@ export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds
           <h1 className="sr-only">Galerie de mèmes</h1>
           <p className="sr-only" role="status">{isSearching ? "Recherche en cours" : videoList.length + " vidéos affichées"}</p>
           {uploadedVideoId && <UploadStatus key={uploadedVideoId} videoId={uploadedVideoId} />}
+          {likeError && <p role="alert" className="mb-4 border-2 border-black bg-yellow-100 p-3 font-bold">{likeError}</p>}
           {sharedError && <p role="alert" className="mb-4 border-2 border-black bg-yellow-100 p-3 font-bold">{sharedError}</p>}
           {/* Loading indicator */}
           {isSearching && videoList.length > 0 && (
