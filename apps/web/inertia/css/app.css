@@ -331,3 +331,46 @@ body {
   box-shadow: none;
   transform: none;
 }
+
+/* Keep the original accent inks and media colors on dark surfaces. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #18191c;
+  --color-surface: #25272b;
+  --color-border: #969a9f;
+  --color-text: #f6f5f0;
+  --color-text-muted: #c3c7cd;
+  --ink: var(--color-text);
+}
+[data-theme='dark'] :is(.bg-white, .bg-gray-50, .bg-gray-100, .bg-gray-200, .bg-gray-300, .card-neo, .bg-\[\#fff8e7\], .bg-\[\#f4f4f0\]) {
+  --ink: var(--color-text);
+  color: var(--ink);
+  background-color: var(--color-surface);
+}
+[data-theme='dark'] :is(.bg-\[\#fff8e7\], .min-h-screen.bg-white) { background-color: var(--color-bg); }
+[data-theme='dark'] :is(.bg-yellow-50, .bg-yellow-100, .bg-green-50, .bg-green-100, .bg-red-100, .bg-purple-100, .bg-blue-100) {
+  --ink: var(--color-text);
+  background-color: #34332b;
+  color: var(--ink);
+}
+[data-theme='dark'] :is(.bg-\[\#ffd600\], .bg-\[\#22d3ee\], .bg-\[\#ff5c8a\], .bg-cyan, .bg-lime, .bg-magenta, .bg-purple, .bg-orange, .bg-coral,
+  .bg-pink-400, .bg-green-200, .bg-green-300, .bg-green-400, .bg-red-400, .bg-red-500, .bg-blue-200, .bg-yellow-200, .bg-yellow-300, .bg-yellow-400,
+  .btn-neo-primary, .btn-neo-secondary, .btn-neo-yellow, .btn-neo-brick) {
+  --ink: #101112;
+  color: var(--ink);
+}
+[data-theme='dark'] .text-black,
+[data-theme='dark'] .btn-neo-ghost { color: var(--ink); }
+[data-theme='dark'] :is(.text-gray-500, .text-gray-600, .text-gray-700, .text-gray-800, .text-gray-900) { color: var(--ink); }
+[data-theme='dark'] .text-red-700 { color: #ff9d9d; }
+[data-theme='dark'] .text-green-800 { color: #94e6b4; }
+[data-theme='dark'] .border-black { border-color: #85898f; }
+[data-theme='dark'] :is(textarea, select, input:not([type='checkbox'],[type='radio'],[type='range'],[type='file'])) {
+  color: var(--color-text);
+  background-color: var(--color-surface);
+}
+[data-theme='dark'] :is(a,button):focus-visible { outline: 3px solid #38cce3; outline-offset: 2px; }
+[data-theme='dark'] :is(.hover\:bg-gray-100:hover, .hover\:bg-gray-50:hover, .hover\:bg-white:hover) {
+  color: var(--color-text);
+  background-color: #373a40;
+}
