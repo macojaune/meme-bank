@@ -8,6 +8,7 @@
 */
 
 import { middleware } from '#start/kernel'
+import { processingStage } from '../shared/video_processing.js'
 import { canViewVideo } from '#services/video_access'
 import { homePreview } from '#services/home_preview'
 import { videoAssetBytes } from '#services/video_storage'
@@ -223,7 +224,7 @@ router
 
     // Video status routes (for polling processing state)
     router.post('/videos/status', '#controllers/video_status_controller.checkStatus')
-    router.get('/videos/:id/status', '#controllers/video_status_controller.show')
+    router.get('/videos/:id/status', '#controllers/video_status_controller.show').where('id', router.matchers.uuid())
 
     // Like routes (API version for AJAX calls - uses apiAuth to return 401 instead of redirect)
     router.post('/videos/:id/like', '#controllers/video_controller.toggleLike')
@@ -329,6 +330,7 @@ router
           userId: v.userId,
           persons: v.persons.map((p) => ({ id: p.id, name: p.name })),
           transcription: v.transcriptions[0]?.transcriptionText || null,
+          processingStage: processingStage(v.skipAutoTranscription, v.transcriptions[0]?.status ?? null, !!v.thumbnailPath),
         })),
         likedVideos: likedVideosData.map((v) => ({
           id: v.id,
@@ -349,7 +351,7 @@ router
     })
 
     // Gallery - with video data (published + user's pending videos)
-    router.get('/gallery', async ({ inertia, auth }) => {
+    router.get('/gallery', async ({ inertia, auth, session }) => {
       const { default: Video } = await import('#models/video')
       const { default: Like } = await import('#models/like')
       const { videoAssetUrl } = await import('#utils/url_helper')
@@ -379,6 +381,7 @@ router
       }))
 
       return inertia.render('gallery', {
+        uploadedVideoId: session.flashMessages.get('uploadedVideoId') ?? null,
         videos: {
           ...videos.toJSON(),
           data: transformedVideos,

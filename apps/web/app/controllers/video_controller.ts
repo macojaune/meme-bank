@@ -11,7 +11,7 @@ import { validatedVideo, persistWebUpload, dispatchWebVideoUpload } from '#servi
 import VideoDownloaded from '#events/video_downloaded'
 
 export default class VideoUploadController {
-  async upload({ request, response, auth }: HttpContext) {
+  async upload({ request, response, auth, session }: HttpContext) {
     const file = validatedVideo(request)
     if (!file || !file.isValid || !file.tmpPath) {
       return response.badRequest({ error: 'Invalid video', message: file?.errors })
@@ -25,6 +25,7 @@ export default class VideoUploadController {
         personsData: request.input('persons'),
       })
       await dispatchWebVideoUpload(video, user)
+      session.flash('uploadedVideoId', video.id)
       return response.redirect().toPath('/gallery')
     } catch (error) {
       logger.error({ err: error }, 'Upload failed')

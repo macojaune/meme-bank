@@ -8,7 +8,8 @@ import { Queue, QueueEvents, Worker } from 'bullmq'
 import User from '#models/user'
 import Video from '#models/video'
 import Tag from '#models/tag'
-import VideoTranscription from '#models/video_transcription'
+import { DateTime } from 'luxon'
+import VideoTranscription, {TranscriptionStatus} from '#models/video_transcription'
 import { processTranscriptionJob } from '#jobs/transcription_job'
 
 type ImportResult = {
@@ -414,6 +415,26 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
       .firstOrFail()
     assert.isFalse(video.isPublished)
     assert.isFalse(video.skipAutoTranscription)
+    const gallery = await web.request('/gallery', { inertia: true })
+    assert.equal(gallery.status, 200)
+    assert.equal(((await gallery.json()) as {props:{uploadedVideoId:string}}).props.uploadedVideoId,video.id)
+    const stage = async () => {
+      const res = await web.request('/api/v1/videos/'+video.id+'/status')
+      assert.equal(res.status,200)
+      return ((await res.json()) as {data:{stage:string}}).data.stage
+    }
+    assert.equal(await stage(),'transcription')
+    const revision = await VideoTranscription.create({
+      videoId:video.id,revisionNumber:1,status:TranscriptionStatus.FAILED,
+      transcriptionText:'',language:'fr',isCurrent:true,pointsAwarded:0,generatedAt:DateTime.now()
+    })
+    assert.equal(await stage(),'failed')
+    revision.status=TranscriptionStatus.AUTO_GENERATED
+    await revision.save()
+    assert.equal(await stage(),'thumbnail')
+    video.thumbnailPath='thumbnails/'+video.id+'.jpg'
+    await video.save()
+    assert.equal(await stage(),'ready')
     const queue = new Queue('transcription', { connection: redis })
     try {
       const waiting = await queue.getJobs(['waiting'])

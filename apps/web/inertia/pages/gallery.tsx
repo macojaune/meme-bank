@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import VideoCard from '../components/video_card'
+import UploadStatus from '../components/upload_status'
 import VideoModal from '../components/video_modal'
 import PointsToast from '../components/points_toast'
 
@@ -36,6 +37,7 @@ interface VideosResponse {
 }
 
 interface GalleryProps {
+  uploadedVideoId?: string | null
   videos: VideosResponse | null
   userId: string
   likedVideoIds: string[]
@@ -82,7 +84,7 @@ const SearchIcon = () => (
   </svg>
 )
 
-export default function Gallery({ videos, userId, likedVideoIds, auth }: GalleryProps) {
+export default function Gallery({ uploadedVideoId, videos, userId, likedVideoIds, auth }: GalleryProps) {
   const [userLikes, setUserLikes] = useState<Set<string>>(new Set(likedVideoIds))
   const [videoList, setVideoList] = useState<Video[]>(() => (videos?.data ? [...videos.data] : []))
   const [page, setPage] = useState(1)
@@ -455,6 +457,7 @@ export default function Gallery({ videos, userId, likedVideoIds, auth }: Gallery
 
         {/* MAIN CONTENT */}
         <main className="max-w-full mx-auto px-4 py-6">
+          {uploadedVideoId && <UploadStatus key={uploadedVideoId} videoId={uploadedVideoId} />}
           {sharedError && <p role="alert" className="mb-4 border-2 border-black bg-yellow-100 p-3 font-bold">{sharedError}</p>}
           {/* Loading indicator */}
           {isSearching && videoList.length > 0 && (

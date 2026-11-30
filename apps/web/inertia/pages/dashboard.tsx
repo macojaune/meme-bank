@@ -5,6 +5,7 @@ import { Card } from '~/components/motion/card'
 import { AspectRatio } from '~/components/motion/aspect-ratio'
 import VideoModal from '../components/video_modal'
 import RaycastAccess from '../components/raycast_access'
+import { processingLabels, type ProcessingStage } from '../../shared/video_processing'
 import PointsToast from '../components/points_toast'
 
 interface Person {
@@ -14,6 +15,7 @@ interface Person {
 }
 
 interface Video {
+  processingStage?: ProcessingStage
   id: string
   title: string
   description: string | null
@@ -234,7 +236,7 @@ function VideoCard({
             </span>
           ) : (
             <span className="px-3 py-1 bg-yellow-400 border-2 border-black font-black text-xs uppercase shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
-              EN ATTENTE
+              Brouillon
             </span>
           )}
         </div>
@@ -245,6 +247,8 @@ function VideoCard({
         <h3 className="font-black uppercase truncate mb-2 text-sm leading-tight">
           {video.title || 'Sans titre'}
         </h3>
+
+        {video.processingStage && <p className="mb-2 text-sm font-bold">{processingLabels[video.processingStage]}</p>}
 
         {/* Tags */}
         {video.persons.length > 0 && (
