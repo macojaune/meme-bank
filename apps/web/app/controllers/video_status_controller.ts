@@ -1,89 +1,45 @@
-import { HttpContext } from '@adonisjs/core/http'
-import { canViewVideo } from '#services/video_access'
+import type { HttpContext } from '@adonisjs/core/http'
+import vine from '@vinejs/vine'
 import Video from '#models/video'
-import VideoTranscription from '#models/video_transcription'
+import { processingStage } from '../../shared/video_processing.js'
+
+const ids = vine.compile(
+  vine.object({ videoIds: vine.array(vine.string().uuid()).minLength(1).maxLength(100) })
+)
+
+function statuses(userId: string) {
+  return Video.query()
+    .where((q) => q.where('is_published', true).orWhere('user_id', userId))
+    .select('id', 'isPublished', 'thumbnailPath', 'skipAutoTranscription')
+    .preload('transcriptions', (q) => q.where('is_current', true).select('videoId', 'status'))
+}
+
+function status(video: Video) {
+  const transcriptionStatus = video.transcriptions[0]?.status ?? null
+  const stage = processingStage(
+    video.skipAutoTranscription,
+    transcriptionStatus,
+    !!video.thumbnailPath
+  )
+  return {
+    id: video.id,
+    isPublished: video.isPublished,
+    hasTranscription: !!transcriptionStatus,
+    hasThumbnail: !!video.thumbnailPath,
+    transcriptionStatus,
+    isComplete: stage === 'ready',
+    stage,
+  }
+}
 
 export default class VideoStatusController {
-  /**
-   * Get processing status for a list of video IDs
-   * Used for polling by frontend
-   */
-  async checkStatus({ request, response, auth }: HttpContext) {
-    try {
-      const { videoIds } = request.only(['videoIds'])
-
-      if (!videoIds || !Array.isArray(videoIds) || videoIds.length === 0) {
-        return response.badRequest({ error: 'videoIds array required' })
-      }
-
-      // Get all videos with their processing status
-      const videos = await Video.query()
-        .whereIn('id', videoIds)
-        .select('id', 'isPublished', 'thumbnailPath', 'userId', 'skipAutoTranscription')
-
-      const statuses = await Promise.all(
-        videos
-          .filter((video) => canViewVideo(video, auth.user?.id))
-          .map(async (video) => {
-            // Check transcription status
-            const transcription = await VideoTranscription.query()
-              .where('videoId', video.id)
-              .where('isCurrent', true)
-              .first()
-
-            return {
-              id: video.id,
-              isPublished: video.isPublished,
-              hasTranscription: !!transcription,
-              hasThumbnail: !!video.thumbnailPath,
-              transcriptionStatus: transcription?.status || null,
-              isComplete:
-                video.skipAutoTranscription ||
-                (video.isPublished && !!transcription && !!video.thumbnailPath),
-            }
-          })
-      )
-
-      return response.ok({
-        data: statuses,
-      })
-    } catch (error) {
-      return response.internalServerError({
-        error: 'Failed to check video status',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      })
-    }
+  async checkStatus({ request, auth }: HttpContext) {
+    const { videoIds } = await request.validateUsing(ids)
+    return { data: (await statuses(auth.user!.id).whereIn('id', videoIds)).map(status) }
   }
-
-  /**
-   * Get single video status
-   */
   async show({ params, response, auth }: HttpContext) {
-    try {
-      const video = await Video.find(params.id)
-      if (!video || !canViewVideo(video, auth.user?.id)) return response.notFound()
-
-      const transcription = await VideoTranscription.query()
-        .where('videoId', video.id)
-        .where('isCurrent', true)
-        .first()
-
-      return response.ok({
-        data: {
-          id: video.id,
-          isPublished: video.isPublished,
-          hasTranscription: !!transcription,
-          hasThumbnail: !!video.thumbnailPath,
-          transcriptionStatus: transcription?.status || null,
-          isComplete:
-            video.skipAutoTranscription ||
-            (video.isPublished && !!transcription && !!video.thumbnailPath),
-        },
-      })
-    } catch (error) {
-      return response.notFound({
-        error: 'Video not found',
-      })
-    }
+    const video = await statuses(auth.user!.id).where('id', params.id).first()
+    if (!video) return response.notFound()
+    return { data: status(video) }
   }
 }
