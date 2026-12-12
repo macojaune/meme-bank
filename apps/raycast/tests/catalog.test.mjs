@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { cachedVideo } from '../src/video-files.ts'
 import {
   assetUrl,
   bearerForOrigin,
@@ -125,4 +129,55 @@ test('affiche les tags et les personnes sans doublons et accepte les anciennes r
   )
   assert.deepEqual(videoLabels({}), [])
   assert.equal(subtitle({ description: 'Une description sans transcription' }, ''), '')
+})
+
+test('montre le passage original et distingue le remix même avec plusieurs tags', () => {
+  const remix = {
+    title: 'Tiboug sympa',
+    tags: [{ name: 'Humour' }, { name: 'Scène' }, { name: 'Réaction' }],
+    isRemix: true,
+    transcription: { text: 'Début. '.repeat(60) + 'Misié, zòt sé dòktè ?' },
+    match: { text: '…Misié, zòt sé dòktè ?', startMs: 1200 },
+  }
+  assert.deepEqual(videoLabels(remix).slice(0, 3), ['Remix', 'Humour', 'Scène'])
+  assert.equal(subtitle(remix, 'dokte'), '…Misié, zòt sé dòktè ?')
+  assert.equal(subtitle({ ...remix, match: { text: "A pa lè a'y", startMs: null } }, 'ay'), "A pa lè a'y")
+})
+
+test('deux versions de même titre restent sélectionnables et copient leurs propres octets', async (t) => {
+  const base = 'https://catalog.example'
+  const headers = { Authorization: 'Bearer fixture' }
+  const directory = await mkdtemp(join(tmpdir(), 'memebank-remix-test-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const versions = ['original', 'remix'].map((id) => ({
+    id,
+    title: 'Même titre',
+    isRemix: id === 'remix',
+    filePath: '/api/v1/videos/' + id + '/media',
+  }))
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.deepEqual(options.headers, headers)
+    const request = new URL(url)
+    if (request.pathname === '/api/v1/search') {
+      assert.equal(request.searchParams.get('groupFamilies'), null)
+      assert.equal(request.searchParams.get('q'), 'misie')
+      return Response.json({ data: versions, meta: { currentPage: 1, lastPage: 1 } })
+    }
+    const selected = versions.find((video) => video.filePath === request.pathname)
+    assert.ok(selected)
+    return new Response('fichier-' + selected.id, { headers: { 'content-type': 'video/mp4' } })
+  })
+  const { data } = await searchVideos(base, 'misie', 1, headers)
+  const copied = []
+  const history = []
+  const clipboard = {
+    copy: async ({ file }) => copied.push(await readFile(file, 'utf8')),
+    paste: assert.fail,
+  }
+  for (const video of orderByRecentIds(['remix', 'original', 'supprimé'], data)) {
+    const file = await cachedVideo(directory, mediaUrl(base, video), headers, video.title)
+    await transferAttachment(file, clipboard, false, async () => history.push(video.id))
+  }
+  assert.deepEqual(copied, ['fichier-remix', 'fichier-original'])
+  assert.deepEqual(history, ['remix', 'original'])
 })

@@ -119,7 +119,7 @@ function VideoItem({
     <List.Item
       id={video.id}
       title={video.title}
-      subtitle={labels.length ? undefined : subtitle(video, query)}
+      subtitle={query || !labels.length ? subtitle(video, query) : undefined}
       icon={thumbnail ? { source: thumbnail, fallback: Icon.FilmStrip } : Icon.FilmStrip}
       accessories={accessories}
       actions={
