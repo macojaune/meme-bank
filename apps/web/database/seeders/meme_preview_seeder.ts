@@ -84,6 +84,7 @@ export default class extends BaseSeeder {
         fullName: 'MemeBank',
         password: randomUUID(),
         totalPoints: 0,
+        isAdmin: false,
       }
     )
 

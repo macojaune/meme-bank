@@ -101,8 +101,8 @@ export default class PersonsController {
       }
 
       const video = await Video.findOrFail(params.videoId)
-      if (!canManageVideo(video.userId, auth.user.id)) {
-        return response.forbidden({ error: 'Only the video owner can edit people tags' })
+      if (!canManageVideo(video, auth.user)) {
+        return response.forbidden({ error: 'You cannot edit people tags on this video' })
       }
       console.log('[Persons Sync] Found video:', video.id)
 
@@ -165,8 +165,8 @@ export default class PersonsController {
       }
 
       const video = await Video.findOrFail(params.videoId)
-      if (!canManageVideo(video.userId, auth.user.id)) {
-        return response.forbidden({ error: 'Only the video owner can edit people tags' })
+      if (!canManageVideo(video, auth.user)) {
+        return response.forbidden({ error: 'You cannot edit people tags on this video' })
       }
       const { personId } = request.only(['personId'])
 

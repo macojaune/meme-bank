@@ -11,6 +11,7 @@ export interface VideoDetails {
   region: string | null
   saved: boolean
   canEdit: boolean
+  canDelete: boolean
   canCreateCategory: boolean
   persons: { id: string; name: string; socialMediaHandle: string | null; platform: string | null }[]
   categories: Category[]

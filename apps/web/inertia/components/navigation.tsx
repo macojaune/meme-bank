@@ -11,7 +11,7 @@ const destinations = [
 
 export default function Navigation({ children }: { children: ReactNode }) {
   const { url, props } = usePage<{
-    auth: { user: { fullName: string | null; canReviewReports: boolean } }
+    auth: { user: { fullName: string | null; canModerate: boolean } }
   }>()
   const user = props.auth.user
   const path = url.split('?')[0]
@@ -90,7 +90,7 @@ export default function Navigation({ children }: { children: ReactNode }) {
                   <Link href="/profile">Mon profil</Link>
                   <Link href="/dashboard?tab=account">Statistiques et Raycast</Link>
                   <Link href="/settings">Paramètres du compte</Link>
-                  {user.canReviewReports && <Link href="/moderation">Signalements</Link>}
+                  {user.canModerate && <Link href="/moderation">Signalements</Link>}
                   <button type="button" onClick={() => router.post('/logout')}>
                     <LogOut aria-hidden="true" size={17} /> Déconnexion
                   </button>

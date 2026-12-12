@@ -339,7 +339,7 @@ router
           user: {
             id: auth.user!.id,
             fullName: auth.user!.fullName,
-            canReviewReports: auth.user!.canReviewReports,
+            canModerate: auth.user!.canModerate,
           },
           isLoggedIn: true,
         },
@@ -396,7 +396,9 @@ router
     router.get('/videos/:id', '#controllers/video_controller.show')
     router.post('/videos/:id/publish', '#controllers/video_controller.publish')
     router.get('/videos/:id/url', '#controllers/video_controller.getSignedUrl')
-    router.delete('/videos/:id', '#controllers/video_controller.delete')
+    router
+      .delete('/videos/:id', '#controllers/video_controller.delete')
+      .where('id', router.matchers.uuid())
     // Note: Like route is now only available via API at /api/v1/videos/:id/like
     router.get('/videos/:id/download', '#controllers/video_controller.download')
   })

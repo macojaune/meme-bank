@@ -6,9 +6,10 @@ import { DateTime } from 'luxon'
 import Category from '#models/category'
 import Person from '#models/person'
 import Video from '#models/video'
+import type User from '#models/user'
 import env from '#start/env'
 import { VIDEO_TERRITORY_IDS } from '../../shared/video_territories.js'
-import { canViewVideo } from '#services/video_access'
+import { canManageVideo, canViewVideo } from '#services/video_access'
 import { videoLineage } from '#services/video_lineage'
 import { videoAssetUrl } from '#utils/url_helper'
 
@@ -23,13 +24,15 @@ const detailsValidator = vine.compile(
   })
 )
 
-function permissions(video: Video, userId: string) {
-  const canCreateCategory = env.get('VIDEO_METADATA_EDITOR_ID') === userId
-  return { canEdit: video.userId === userId || canCreateCategory, canCreateCategory }
+function permissions(video: Video, user: User) {
+  const canCreateCategory = user.isAdmin === true || env.get('VIDEO_METADATA_EDITOR_ID') === user.id
+  const canDelete = canManageVideo(video, user)
+  return { canEdit: canDelete || canCreateCategory, canCreateCategory, canDelete }
 }
 
-async function details(video: Video, userId: string) {
-  const access = permissions(video, userId)
+async function details(video: Video, user: User) {
+  const userId = user.id
+  const access = permissions(video, user)
   await video.load('persons', (query) => query.orderBy('name'))
   await video.load('categories', (query) => query.orderBy('name'))
 
@@ -111,21 +114,21 @@ async function details(video: Video, userId: string) {
 export default class VideoDetailsController {
   async show({ params, response, auth }: HttpContext) {
     response.header('Cache-Control', 'private, no-store')
-    const userId = auth.user!.id
+    const user = auth.user!
     const video = await Video.find(params.id)
-    if (!video || !canViewVideo(video, userId)) return response.notFound()
-    const result = await details(video, userId)
+    if (!video || !canViewVideo(video, user.id)) return response.notFound()
+    const result = await details(video, user)
     return result ? response.ok(result) : response.notFound()
   }
 
   async update({ params, response, auth, request }: HttpContext) {
     response.header('Cache-Control', 'private, no-store')
-    const userId = auth.user!.id
+    const user = auth.user!
     return db.transaction(async (trx) => {
       const video = await Video.query({ client: trx }).where('id', params.id).forUpdate().first()
-      if (!video || !canViewVideo(video, userId)) return response.notFound()
+      if (!video || !canViewVideo(video, user.id)) return response.notFound()
 
-      const access = permissions(video, userId)
+      const access = permissions(video, user)
       if (!access.canEdit) return response.forbidden()
       const data = await request.validateUsing(detailsValidator)
       if (
@@ -229,7 +232,7 @@ export default class VideoDetailsController {
       // Touch updated_at even when only a relationship changed.
       video.updatedAt = DateTime.now()
       await video.save()
-      const result = await details(video, userId)
+      const result = await details(video, user)
       return result ? response.ok(result) : response.notFound()
     })
   }

@@ -1,11 +1,13 @@
 import { test } from '@japa/runner'
 import { randomUUID } from 'node:crypto'
 import app from '@adonisjs/core/services/app'
+import drive from '@adonisjs/drive/services/main'
 import db from '@adonisjs/lucid/services/db'
 import { MigrationRunner } from '@adonisjs/lucid/migration'
 import { DateTime } from 'luxon'
 import User from '#models/user'
 import Video from '#models/video'
+import VideoRemix from '#models/video_remix'
 import Person from '#models/person'
 import Notification from '#models/notification'
 import env from '#start/env'
@@ -167,7 +169,7 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.equal(notification.readAt?.toMillis(), readAt)
   })
 
-  test('only the owner or configured metadata editor may change visible video details', async ({
+  test('member edits require ownership and metadata edits require visibility', async ({
     assert,
   }) => {
     const anonymous = new Session()
@@ -191,6 +193,147 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.equal(privateEdit.status, 404)
     assert.equal(noCsrf.status, 419)
     assert.equal(noCategoryCreation.status, 403)
+  })
+
+  test('only owners and admins can delete published videos and rendered remixes survive', async ({
+    assert,
+    cleanup,
+  }) => {
+    const originals = drive.fake('spaces')
+    const clips = drive.fake('agentSpaces')
+    cleanup(() => {
+      drive.restore('spaces')
+      drive.restore('agentSpaces')
+    })
+    const admin = new Session()
+    const reviewer = new Session()
+    const account = await User.create({ email: randomUUID() + '@example.invalid', password })
+    await account.refresh()
+    assert.isFalse(account.isAdmin)
+    await admin.login(account)
+    await account.merge({ isAdmin: true }).save()
+    const moderator = await User.create({
+      email: randomUUID() + '@example.invalid',
+      password,
+      canReviewReports: true,
+    })
+    await reviewer.login(moderator)
+    const source = await Video.create({
+      userId: ownedVideo.userId,
+      title: 'Source à modérer',
+      filePath: 'videos/admin-source.mp4',
+      thumbnailPath: 'thumbnails/admin-source.jpg',
+      uploadDate: DateTime.now(),
+      isPublished: true,
+    })
+    const draft = await Video.create({
+      userId: moderator.id,
+      title: 'Remix personnel',
+      filePath: 'videos/admin-remix.mp4',
+      uploadDate: DateTime.now(),
+      isPublished: false,
+      skipAutoTranscription: true,
+      remixedFromVideoId: source.id,
+    })
+    const remix = await VideoRemix.create({
+      id: randomUUID(),
+      requesterId: moderator.id,
+      sourceVideoId: source.id,
+      videoId: draft.id,
+      idempotencyKey: randomUUID(),
+      fingerprint: randomUUID(),
+      title: draft.title,
+      startMs: 0,
+      endMs: 1000,
+      status: 'ready',
+    })
+    await originals.put(source.filePath, 'source')
+    await originals.put(source.thumbnailPath!, 'cover')
+    await clips.put(draft.filePath, 'remix')
+    const details = '/api/v1/videos/' + source.id + '/details'
+    const remove = '/videos/' + source.id
+    const permissions = async (session: Session) => {
+      const read = await session.request(details)
+      assert.equal(read.status, 200)
+      return (await read.json()) as { canEdit: boolean; canDelete: boolean }
+    }
+    for (const session of [member, editor, reviewer]) {
+      assert.include(await permissions(session), { canEdit: session === editor, canDelete: false })
+      const denied = await session.request(remove, 'DELETE', { isAdmin: true })
+      assert.equal(denied.status, 403)
+    }
+    assert.include(await permissions(owner), { canDelete: true })
+    assert.include(await permissions(admin), { canEdit: true, canDelete: true })
+    const edit = await admin.request(details, 'PATCH', authPayload)
+    assert.equal(edit.status, 200)
+    const unprotected = await admin.request(remove, 'DELETE', {}, false)
+    assert.equal(unprotected.status, 419)
+    const hidden = '/api/v1/videos/' + draft.id + '/details'
+    const invisible = await admin.request(hidden)
+    assert.equal(invisible.status, 404)
+    const privateEdit = await admin.request(hidden, 'PATCH', authPayload)
+    assert.equal(privateEdit.status, 404)
+    const privateDelete = await admin.request('/videos/' + draft.id, 'DELETE', {})
+    assert.equal(privateDelete.status, 404)
+    originals.assertExists([source.filePath, source.thumbnailPath!])
+    const deleted = await admin.request(remove, 'DELETE', {})
+    assert.equal(deleted.headers.get('location'), '/gallery')
+    assert.isNull(await Video.find(source.id))
+    originals.assertMissing([source.filePath, source.thumbnailPath!])
+    await remix.refresh()
+    await draft.refresh()
+    assert.isNull(remix.sourceVideoId)
+    assert.isNull(draft.remixedFromVideoId)
+    assert.isFalse(draft.isPublished)
+    const ownDraft = await reviewer.request(hidden)
+    assert.equal(ownDraft.status, 200)
+    assert.equal(Buffer.from(await clips.getBytes(draft.filePath)).toString(), 'remix')
+    const mediaDenied = await admin.request('/api/v1/videos/' + draft.id + '/media')
+    assert.equal(mediaDenied.status, 404)
+    const media = await reviewer.request('/videos/stream/' + draft.id)
+    assert.equal(media.status, 200)
+    assert.equal(await media.text(), 'remix')
+  })
+
+  test('admins can review reports and manage published videos without an owner', async ({
+    assert,
+    cleanup,
+  }) => {
+    const disk = drive.fake('agentSpaces')
+    cleanup(() => drive.restore('agentSpaces'))
+    const user = await User.create({
+      email: randomUUID() + '@example.invalid',
+      password,
+      isAdmin: true,
+    })
+    const admin = new Session()
+    await admin.login(user)
+    const orphan = await Video.create({
+      userId: null,
+      title: 'Archive sans auteur',
+      filePath: 'videos/anonymous.mp4',
+      uploadDate: DateTime.now(),
+      isPublished: true,
+      skipAutoTranscription: true,
+    })
+    await disk.put(orphan.filePath, 'anonymous')
+    const endpoint = '/api/v1/videos/' + orphan.id
+    const report = await member.request(endpoint + '/reports', 'POST', { reason: 'spam' })
+    assert.equal(report.status, 201)
+    const { id } = await db.from('reports').where('video_id', orphan.id).firstOrFail()
+    const queue = await admin.request('/moderation', 'GET', undefined, true, true)
+    assert.equal(queue.status, 200)
+    const review = await admin.request('/moderation/' + id, 'PATCH', { status: 'resolved' })
+    assert.equal(review.headers.get('location'), '/moderation')
+    const resolved = await db.from('reports').where('id', id).firstOrFail()
+    assert.equal(resolved.admin_id, user.id)
+    const edit = await admin.request(endpoint + '/details', 'PATCH', authPayload)
+    assert.equal(edit.status, 200)
+    assert.include((await edit.json()) as object, { canDelete: true, canEdit: true })
+    const deleted = await admin.request('/videos/' + orphan.id, 'DELETE', {})
+    assert.equal(deleted.headers.get('location'), '/gallery')
+    assert.isNull(await Video.find(orphan.id))
+    disk.assertMissing(orphan.filePath)
   })
 
   test('members can write comments on visible videos and only change their own', async ({
@@ -495,7 +638,7 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.include((await readHistory(member)).recent,term.toLowerCase())
   })
 
-  test('members report published videos and only a designated reviewer handles the queue',async ({assert})=>{
+  test('members report published videos and a designated reviewer handles the queue',async ({assert})=>{
     const endpoint='/api/v1/videos/'+ownedVideo.id+'/reports'
     const payload={reason:'spam',description:'Signalement de recette'}
     assert.equal((await new Session().request(endpoint,'POST',payload)).status,419)
