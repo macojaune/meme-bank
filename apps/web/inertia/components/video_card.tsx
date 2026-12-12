@@ -79,7 +79,9 @@ export default function VideoCard({
   const versions = video.family?.count ?? 0
   const quote = video.match?.text && (startMs !== null || video.match.text !== title) && (
     <span>
-      « <Highlight text={video.match.text} query={query} /> »
+      {'«\u202f'}
+      <Highlight text={video.match.text} query={query} />
+      {'\u202f»'}
     </span>
   )
 
@@ -135,13 +137,13 @@ export default function VideoCard({
         )}
         {quote &&
           (startMs === null ? (
-            <p className="mt-2 text-[0.95rem]">{quote}</p>
+            <p className="mt-2 text-[0.95rem] text-pretty">{quote}</p>
           ) : (
             <button
               type="button"
               onClick={() => onVideoClick(video, { startMs })}
               aria-haspopup="dialog"
-              className="mt-2 block min-h-10 w-full text-left text-base hover:underline"
+              className="mt-2 block min-h-10 w-full text-left text-base text-pretty hover:underline"
             >
               <span className="mr-2 inline-flex items-center gap-1 bg-lemon px-1.5 text-sm font-bold">
                 <Play size={12} fill="currentColor" aria-hidden="true" />

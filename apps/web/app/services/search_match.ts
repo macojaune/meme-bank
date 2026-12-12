@@ -76,10 +76,20 @@ export function searchMatch(
 ) {
   const range = originalRange(text, term, rank)
   if (!range) return
-  const left = Math.max(0, range.start - 45)
-  const right = Math.min(text.length, range.end + 65)
+  let left = Math.max(0, range.start - 45)
+  let right = Math.min(text.length, range.end + 65)
+  // Trim only the surrounding context. Keep the matched characters intact
+  // even when the query itself is just part of a word.
+  if (left && !/\s/u.test(text[left - 1])) {
+    const boundary = text.slice(left, range.start).search(/\s/u)
+    if (boundary >= 0) left += boundary
+  }
+  if (right < text.length && !/\s/u.test(text[right])) {
+    const boundary = text.slice(range.end, right).search(/\s+\S*$/u)
+    if (boundary >= 0) right = range.end + boundary
+  }
   return {
-    text: (left ? '…' : '') + text.slice(left, right) + (right < text.length ? '…' : ''),
+    text: (left ? '…' : '') + text.slice(left, right).trim() + (right < text.length ? '…' : ''),
     startMs:
       current?.transcriptionText === text ? segmentStart(current, range.start, duration) : null,
   }

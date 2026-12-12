@@ -2,6 +2,13 @@ import { test } from '@japa/runner'
 import { searchMatch, searchTerms } from '#services/search_match'
 
 test.group('Contexte de recherche', () => {
+  test('évite de couper les mots autour de la réplique', ({ assert }) => {
+    const text = 'Caraïbe '.repeat(8) + 'zòt' + ' tiboug'.repeat(12)
+    const match = searchMatch(text, 'zot', 1)!
+    assert.equal(match.text, '…' + 'Caraïbe '.repeat(5) + 'zòt' + ' tiboug'.repeat(9) + '…')
+    assert.include(searchMatch('a'.repeat(60) + 'zòt' + 'b'.repeat(80), 'zot', 1)!.text, 'zòt')
+  })
+
   test('conserve les accents décomposés et les espaces du passage original', ({ assert }) => {
     const phrase = 'A pa le\u0300  a ’ y'
     const text = 'Avant. '.repeat(60) + phrase + ' ! Après.'.repeat(60)
