@@ -61,7 +61,8 @@ export function useRemixPlayer(player: RefObject<HTMLVideoElement | null>, video
     let initialized = false
 
     const initialize = () => {
-      const duration = Math.floor(video.duration * 1000)
+      // Match the worker's millisecond precision for a full-length selection.
+      const duration = Math.round(video.duration * 1000)
       if (!Number.isFinite(duration) || duration < MIN_REMIX_DURATION_MS || !video.videoWidth) {
         setMediaError('La vidéo doit durer au moins 0,1 seconde pour être découpée.')
         return

@@ -18,6 +18,7 @@ import { processThumbnailJob } from '#jobs/thumbnail_job'
 import { processTranscriptionJob } from '#jobs/transcription_job'
 import queueConfig from '#config/queue'
 import aiConfig from '#services/ai/ai_config'
+import type { Crop } from '../../shared/remix_crop.js'
 
 type Session = {
   login(email: string): Promise<Response>
@@ -63,11 +64,18 @@ async function makeSource(owner: User, content: Buffer) {
   })
 }
 
-async function createClip(source: Video, member: User, startMs: number, endMs: number) {
+async function createClip(
+  source: Video,
+  member: User,
+  startMs: number,
+  endMs: number,
+  crop?: Crop
+) {
   const reservation = await reserveRemix(member.id, source.id, randomUUID(), {
     title: 'Brouillon indépendant',
     startMs,
     endMs,
+    crop,
   })
   if (reservation.kind !== 'reserved') throw new Error('Remix reservation failed')
   const queue = new Queue('remix', { connection })
@@ -305,6 +313,64 @@ export function registerMediaTests(context: () => Context) {
       assert.isTrue(poster.data.skipped)
       assert.lengthOf(await VideoTranscription.query().where('video_id', clip.id), 0)
     } finally {
+      await queue.close()
+    }
+  }).timeout(60_000)
+
+  test('keeps untimed corrections only when a crop preserves the entire audio', async ({
+    assert,
+  }) => {
+    const { owner, otherMember } = context()
+    const source = await makeSource(
+      owner,
+      await readFile(process.env.MEMEBANK_AGENT_VIDEO_TEST_FILE!)
+    )
+    await source.merge({ durationSeconds: 4 }).save()
+    const correction = await VideoTranscription.create({
+      videoId: source.id,
+      revisionNumber: 1,
+      isCurrent: true,
+      status: TranscriptionStatus.COMMUNITY_CORRECTED,
+      transcriptionText: 'Zòt ka tonbé love.',
+      language: 'fr',
+      generatedAt: DateTime.now(),
+    })
+    const crop: Crop = {
+      format: '9:16',
+      sourceWidth: 90,
+      sourceHeight: 160,
+      x: 9,
+      y: 16,
+      width: 72,
+      height: 128,
+    }
+    const full = await createClip(source, otherMember, 0, 4000, crop)
+    const transcript = await indexClip(full)
+    assert.equal(transcript.transcriptionText, correction.transcriptionText)
+    assert.equal(transcript.language, correction.language)
+    assert.isNull(transcript.segments)
+    assert.isFalse(full.isPublished)
+
+    // Both clips would be displayed as 4 s. An unavailable local provider
+    // must not cause the shorter clip to inherit its parent's entire text.
+    const shorter = await createClip(source, otherMember, 0, 3999, crop)
+    const queue = new Queue('transcription', { connection })
+    const provider = aiConfig.provider
+    try {
+      aiConfig.provider = 'ollama'
+      const job = new Job(queue, 'transcription', {
+        videoId: shorter.id,
+        filePath: shorter.filePath,
+      })
+      await assert.rejects(() => processTranscriptionJob(job), 'Video transcription failed')
+      const failed = await VideoTranscription.query()
+        .where({ videoId: shorter.id, isCurrent: true })
+        .firstOrFail()
+      assert.equal(failed.transcriptionText, '')
+      assert.equal(failed.status, TranscriptionStatus.FAILED)
+      await queue.remove('upload-' + shorter.id)
+    } finally {
+      aiConfig.provider = provider
       await queue.close()
     }
   }).timeout(60_000)
