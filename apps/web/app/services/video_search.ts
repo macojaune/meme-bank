@@ -40,17 +40,17 @@ function sortOrder(sortBy?: string) {
   }
 }
 
+export const remixColumn = () =>
+  db.raw(`(remixed_from_video_id is not null or
+      exists (select 1 from video_remixes r where r.video_id = videos.id)) as is_remix`)
+
 export async function searchVideos(options: VideoSearch) {
   const { query, videoIds, region, personIds, since, minViews, sortBy, memberId, mode } = options
   const grouped = options.groupFamilies && !videoIds
   const order = sortOrder(sortBy)
   const visible = db
     .from('videos')
-    .select(
-      'videos.*',
-      db.raw(`(remixed_from_video_id is not null or
-      exists (select 1 from video_remixes r where r.video_id = videos.id)) as is_remix`)
-    )
+    .select('videos.*', remixColumn())
     .where((visibility) => {
       visibility.where('is_published', true)
       if (memberId && mode === 'mine') visibility.orWhere('user_id', memberId)

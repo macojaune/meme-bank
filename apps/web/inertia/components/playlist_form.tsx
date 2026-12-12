@@ -4,7 +4,7 @@ import { Button } from '~/components/motion/button/base'
 
 export type PlaylistSummary = { id: string; name: string; description: string | null }
 export const playlistButton =
-  'h-auto rounded-none border-2 border-black bg-yellow-300 px-4 py-2 font-bold text-black hover:bg-yellow-400'
+  'h-auto rounded-none border-2 border-black bg-lemon px-4 py-2 font-bold text-black hover:bg-yellow-400'
 
 export default function PlaylistForm({
   list,
@@ -22,7 +22,7 @@ export default function PlaylistForm({
   })
   return (
     <form
-      className="space-y-3 border-4 border-black bg-white p-4"
+      className="max-w-2xl space-y-3 border-t-2 border-black pt-4"
       onSubmit={(e) => {
         e.preventDefault()
         if (list) form.patch('/playlists/' + list.id, { onSuccess: onSaved })
@@ -41,7 +41,7 @@ export default function PlaylistForm({
       </label>
       <textarea
         id="playlist-description"
-        className="w-full border-2 border-black p-2"
+        className="w-full border border-black bg-white p-2"
         maxLength={500}
         value={form.data.description}
         onChange={(e) => form.setData('description', e.target.value)}

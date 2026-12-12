@@ -90,9 +90,9 @@ export default class AuthController {
       const user = await invitations.register(tokenHash, data)
       session.forget(INVITATION_SESSION_KEY)
       // register resolves only AFTER user creation and invitation redemption commit together.
+      const sharedVideo = session.pull('sharedVideo')
       await auth.use('web').login(user)
-
-      return response.redirect('/dashboard')
+      return response.redirect(sharedVideo ? '/m/' + sharedVideo : '/gallery')
     } catch (error) {
       // Handle validation errors
       if (error.code === 'E_VALIDATION_ERROR') {
@@ -136,7 +136,7 @@ export default class AuthController {
         const user = await User.verifyCredentials(email, password)
         const sharedVideo = session.pull('sharedVideo')
         await auth.use('web').login(user)
-        return response.redirect(sharedVideo ? '/m/' + sharedVideo : '/dashboard')
+        return response.redirect(sharedVideo ? '/m/' + sharedVideo : '/gallery')
       } catch (error) {
         return response.redirect('/login?error=invalid')
       }

@@ -113,6 +113,56 @@ export default class extends BaseSeeder {
           await trx.table('videos').insert({ id: video.id, ...payload })
         }
       }
+
+      // Private examples for the demo member, separate from the public preview.
+      const source = previewVideos[1]
+      await trx
+        .knexClient('videos')
+        .insert({
+          id: '855bd0d5-2a71-43c0-802c-b1fe85e14ad4',
+          user_id: owner.id,
+          title: 'Remix de démonstration · Le maire',
+          remixed_from_video_id: source.id,
+          is_published: false,
+          file_path: 'seed/memes/' + source.filePath,
+          thumbnail_path: 'seed/memes/' + source.thumbnailPath,
+          duration_seconds: source.durationSeconds,
+          region: source.region,
+          upload_date: source.uploadDate,
+          created_at: source.createdAt,
+        })
+        .onConflict('id')
+        .ignore()
+      await trx
+        .knexClient('likes')
+        .insert({
+          id: randomUUID(),
+          user_id: owner.id,
+          video_id: source.id,
+          created_at: source.createdAt,
+        })
+        .onConflict(['user_id', 'video_id'])
+        .ignore()
+      await trx
+        .knexClient('saved_videos')
+        .insert({
+          user_id: owner.id,
+          video_id: previewVideos[3].id,
+        })
+        .onConflict(['user_id', 'video_id'])
+        .ignore()
+      await trx
+        .knexClient('playlists')
+        .insert({
+          id: '751bc3cc-fbf2-4c79-8f52-410ae8d77370',
+          user_id: owner.id,
+          slug: 'memebank-demo-collection',
+          name: 'Liste de démonstration',
+          visibility: 'private',
+          created_at: source.createdAt,
+        })
+        .onConflict('id')
+        .ignore()
     })
   }
 }

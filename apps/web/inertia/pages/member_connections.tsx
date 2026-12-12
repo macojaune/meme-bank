@@ -1,3 +1,4 @@
+import Navigation from '../components/navigation'
 import { Head, Link } from '@inertiajs/react'
 
 type Member = { id: string; name: string }
@@ -17,18 +18,18 @@ export default function MemberConnections({
   const title = relation === 'followers' ? 'Abonnés' : 'Abonnements'
   const path = '/members/' + profile.id
   return (
-    <>
+    <Navigation>
       <Head title={title + ' · ' + profile.name} />
-      <main className="min-h-screen bg-[#fff8e7] p-4 sm:p-8">
+      <main id="main-content" tabIndex={-1} className="p-4 sm:p-8">
         <div className="mx-auto max-w-3xl space-y-6">
           <Link className="font-bold underline" href={path}>
             Retour au profil de {profile.name}
           </Link>
-          <h1 className="break-words text-3xl font-black uppercase">
+          <h1 className="member-title">
             {title} · {profile.name}
           </h1>
           {members.length ? (
-            <ul className="divide-y-2 divide-black border-4 border-black bg-white">
+            <ul className="divide-y divide-black/30">
               {members.map((user) => (
                 <li key={user.id}>
                   <Link
@@ -44,7 +45,10 @@ export default function MemberConnections({
             <p>{relation === 'followers' ? 'Aucun abonné.' : 'Aucun abonnement.'}</p>
           )}
           {lastPage > 1 && (
-            <nav aria-label="Pages des membres" className="flex gap-4 font-bold underline">
+            <nav
+              aria-label="Pages des membres"
+              className="flex flex-wrap gap-4 font-bold underline"
+            >
               {page > 1 && (
                 <Link href={path + '/' + relation + '?page=' + (page - 1)}>Page précédente</Link>
               )}
@@ -55,6 +59,6 @@ export default function MemberConnections({
           )}
         </div>
       </main>
-    </>
+    </Navigation>
   )
 }

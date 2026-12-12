@@ -1,3 +1,5 @@
+import CollectionNav from '../components/collection_nav'
+import Navigation from '../components/navigation'
 import { Head, Link, useForm } from '@inertiajs/react'
 import { useState } from 'react'
 import PlaylistForm, { playlistButton, type PlaylistSummary } from '~/components/playlist_form'
@@ -18,14 +20,15 @@ export default function Playlist({
   const form = useForm({})
   const path = '/playlists/' + list.id
   return (
-    <>
+    <Navigation>
       <Head title={list.name} />
-      <main className="min-h-screen bg-[#fff8e7] p-4 sm:p-8">
-        <div className="mx-auto max-w-3xl space-y-5">
+      <main id="main-content" tabIndex={-1} className="p-4 sm:p-8">
+        <div className="mx-auto max-w-5xl space-y-5">
           <Link className="font-bold underline" href="/playlists">
             Mes listes de lecture
           </Link>
-          <h1 className="break-words text-3xl font-black uppercase">{list.name}</h1>
+          <h1 className="member-title">{list.name}</h1>
+          <CollectionNav current="lists" />
           {list.description && (
             <p className="whitespace-pre-wrap break-words">{list.description}</p>
           )}
@@ -45,9 +48,9 @@ export default function Playlist({
           </div>
           {editing && <PlaylistForm list={list} onSaved={() => setEditing(false)} />}
           {videos.length > 0 ? (
-            <ol className="divide-y-2 divide-black border-4 border-black bg-white">
+            <ol className="divide-y divide-black/30">
               {videos.map((v) => (
-                <li key={v.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                <li key={v.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                   <a href={'/m/' + v.id} className="break-words font-bold underline">
                     {v.title || 'Sans titre'}
                   </a>
@@ -66,7 +69,7 @@ export default function Playlist({
             <p>Cette liste ne contient aucune vidéo disponible.</p>
           )}
           {lastPage > 1 && (
-            <nav className="flex gap-4 font-bold underline" aria-label="Pages des vidéos">
+            <nav className="flex flex-wrap gap-4 font-bold underline" aria-label="Pages des vidéos">
               {page > 1 && <Link href={path + '?page=' + (page - 1)}>Page précédente</Link>}
               {page < lastPage && <Link href={path + '?page=' + (page + 1)}>Page suivante</Link>}
             </nav>
@@ -76,6 +79,6 @@ export default function Playlist({
           </Link>
         </div>
       </main>
-    </>
+    </Navigation>
   )
 }

@@ -193,7 +193,7 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     await session.request('/login', { inertia: true })
     const route = '/api/raycast/token'
     assert.equal((await session.request(route, { post: true })).status, 401)
-    assert.equal((await session.login(owner.email)).headers.get('location'), '/dashboard')
+    assert.equal((await session.login(owner.email)).headers.get('location'), '/gallery')
     const ownedTokens = () => db.from('video_upload_tokens')
       .where({ type: 'video_catalog_token', tokenable_id: owner.id })
     const before = await ownedTokens().count('* as total').firstOrFail()
@@ -267,8 +267,8 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     const otherWeb = new WebSession()
     const ownerLogin = await ownerWeb.login(owner.email)
     const otherLogin = await otherWeb.login(otherMember.email)
-    assert.equal(ownerLogin.headers.get('location'), '/dashboard')
-    assert.equal(otherLogin.headers.get('location'), '/dashboard')
+    assert.equal(ownerLogin.headers.get('location'), '/gallery')
+    assert.equal(otherLogin.headers.get('location'), '/gallery')
     for (const [web, visible] of [
       [ownerWeb, true],
       [otherWeb, false],
@@ -358,7 +358,7 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
 
 
     const member = new WebSession()
-    assert.equal((await member.login(otherMember.email)).headers.get('location'), '/dashboard')
+    assert.equal((await member.login(otherMember.email)).headers.get('location'), '/gallery')
     for (const path of ['/search', '/videos', `/videos/${videoId}/media`, `/videos/${videoId}/transcription`]) {
       assert.equal((await fetch(baseUrl + '/api/v1' + path)).status, 401)
     }
@@ -421,7 +421,7 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
   }) => {
     const web = new WebSession()
     const login = await web.login(owner.email)
-    assert.equal(login.headers.get('location'), '/dashboard')
+    assert.equal(login.headers.get('location'), '/gallery')
     const form = new FormData()
     form.set('video', new Blob([fixture], { type: 'video/mp4' }), 'fixture.mp4')
     form.set('title', 'Recette formulaire web')
