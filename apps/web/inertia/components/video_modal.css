@@ -1,0 +1,146 @@
+.meme-viewer {
+  --ink: #131313;
+  --color-surface: #fffdf6;
+  --color-text: #131313;
+  --color-border: #131313;
+  color-scheme: light;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #fffdf6;
+  color: var(--ink);
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+}
+
+.meme-viewer :is(button:enabled, summary) {
+  cursor: pointer;
+}
+.meme-viewer :focus-visible {
+  outline: 3px solid #1977dd;
+  outline-offset: -3px;
+}
+.meme-viewer :is(.viewer-control, .viewer-action, .viewer-tool) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 42px;
+  min-width: 40px;
+  padding: 0 7px;
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.meme-viewer :is(.viewer-control, .viewer-action, .viewer-tool) svg {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+
+.meme-viewer .viewer-action {
+  border: 2px solid #131313;
+  background-color: white;
+  color: #131313;
+}
+.meme-viewer .viewer-action[aria-pressed='true'] {
+  background-color: #95edf1;
+}
+.meme-viewer .viewer-action.viewer-remix {
+  background-color: #ffda00;
+  flex: 1;
+  box-shadow: 3px 3px 0 #131313;
+}
+.meme-viewer .viewer-tool[aria-expanded='true'] {
+  background-color: #95edf1;
+}
+.meme-viewer .viewer-tool:disabled {
+  opacity: 0.35;
+}
+@media (hover: hover) {
+  .meme-viewer :is(.viewer-tool, .viewer-action):enabled:hover {
+    background-color: #ffda00;
+  }
+  .meme-viewer .viewer-control:hover {
+    background-color: #ffffff33;
+  }
+}
+
+.viewer-layout {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.viewer-rail {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: 29dvh;
+  padding: 10px 12px 12px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
+.viewer-layout[data-panel] .viewer-rail {
+  height: min(64dvh, calc(100dvh - 9rem));
+  max-height: none;
+  padding-block: 16px;
+}
+
+.viewer-layout[data-panel='remix'] .viewer-rail {
+  height: 55dvh;
+}
+.viewer-rail :is(form, fieldset) {
+  min-width: 0;
+}
+.viewer-rail [aria-label='Commentaires'] {
+  background: transparent;
+  padding: 14px 0;
+  border-width: 2px 0;
+}
+.viewer-rail [aria-label='Modifier la fiche'] {
+  padding: 0;
+  border: 0;
+}
+.viewer-rail textarea,
+.viewer-rail input {
+  min-width: 0;
+}
+
+@media (min-width: 900px), (min-width: 640px) and (orientation: landscape) {
+  .meme-viewer {
+    height: min(55rem, calc(100dvh - 3rem));
+    padding: 0 16px 16px;
+  }
+  .viewer-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(20rem, 35%, 28rem);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 20px;
+    padding-top: 16px;
+    border-top: 2px solid var(--ink);
+  }
+  .viewer-layout[data-collapsed] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .viewer-layout .viewer-rail,
+  .viewer-layout[data-panel] .viewer-rail {
+    height: auto;
+    max-height: none;
+    padding: 0 6px 6px 0;
+  }
+}
+
+/* A saved theme from earlier builds must not darken an embedded form. */
+.meme-viewer .viewer-rail :is(.bg-yellow-50, .bg-yellow-100, .bg-gray-100, .bg-white) {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+.meme-viewer .viewer-rail .border-black {
+  border-color: var(--ink);
+}
+.meme-viewer .viewer-rail .text-red-700 {
+  color: #991b1b;
+}

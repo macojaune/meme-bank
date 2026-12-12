@@ -1,15 +1,28 @@
 import SaveVideoButton from './save_video_button'
-import ReportVideo from './report_video'
-import { useState, useEffect, useRef, lazy, Suspense, type KeyboardEvent } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Scissors, X } from 'lucide-react'
-import { Link, router } from '@inertiajs/react'
+import VideoInformation from './video_information'
+import { useState, useEffect, useRef, type KeyboardEvent } from 'react'
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Info,
+  Layers,
+  PanelRightClose,
+  PanelRightOpen,
+  Scissors,
+  Share2,
+  X,
+} from 'lucide-react'
 import { Button } from '~/components/motion/button/base'
 import { MorphingModal } from '~/components/motion/morphing-modal'
 import VideoDetailsEditor, { type VideoDetails } from './video_details_editor'
 import VideoRemixEditor from './video_remix_editor'
-import { categoryTagClass } from './category_picker'
-
-const VideoComments = lazy(() => import('./video_comments'))
+import { VIDEO_TERRITORIES } from '../../shared/video_territories'
+import type { VideoVersion } from '../../shared/video_version'
+import VideoPlayer from './video_player'
+import VideoVersions, { VideoCredits } from './video_versions'
+import './video_modal.css'
 
 type Person = VideoDetails['persons'][number]
 
@@ -27,16 +40,21 @@ interface Video {
   region: string | null
   createdAt: string
   userId: string | null
+  match?: { text: string; startMs: number | null }
 }
 
 type VideoDetailsResponse = VideoDetails & {
   video: Video
   related: { id: string; title: string }[]
   source: { id: string; title: string } | null
+  versions: VideoVersion[]
 }
 
 interface VideoModalProps {
   video: Video | null
+  /** Only supplied for an explicit click on a timestamped search match. */
+  startMs?: number | null
+  openVersions?: boolean
   videoIds: readonly string[]
   onNavigate: (videoId: string) => void
   userId: string
@@ -47,292 +65,23 @@ interface VideoModalProps {
   onRemixOpen?: () => void
 }
 
-const REGIONS: Record<string, { name: string; flag: string }> = {
-  guadeloupe: { name: 'Guadeloupe', flag: '🇬🇵' },
-  martinique: { name: 'Martinique', flag: '🇲🇶' },
-  guyane: { name: 'Guyane', flag: '🇬🇫' },
-  reunion: { name: 'La Reunion', flag: '🇷🇪' },
-  mayotte: { name: 'Mayotte', flag: '🇾🇹' },
-}
-
-const DownloadIcon = () => (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="3"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-    <polyline points="7 10 12 15 17 10" />
-    <line x1="12" y1="15" x2="12" y2="3" />
-  </svg>
-)
-
-const EditIcon = () => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="3"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-  </svg>
-)
-
-const CheckIcon = () => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="4"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <polyline points="20 6 9 17 4 12" />
-  </svg>
-)
-
-function getRegionDisplay(regionId: string | null): { name: string; flag: string } {
-  if (!regionId) return { name: 'AUTRE', flag: '🌴' }
-  return REGIONS[regionId] || { name: 'AUTRE', flag: '🌴' }
-}
-
 function formatDate(dateString: string): string {
   const date = new Date(dateString)
   return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-interface Transcription {
-  id: string
-  text: string
-  language: string
-  status: string
-  confidence: number | null
-  revisionNumber: number
-  pointsAwarded: number
+type Panel = 'details' | 'versions' | 'edit' | 'remix'
+type LinkedVideo = { anchorId: string; details: VideoDetailsResponse; returnMs: number }
+
+async function fetchDetails(id: string, signal: AbortSignal): Promise<VideoDetailsResponse> {
+  const response = await fetch(`/api/v1/videos/${id}/details`, {
+    headers: { Accept: 'application/json' },
+    signal,
+    redirect: 'error',
+  })
+  if (!response.ok) throw new Error('Video unavailable')
+  return response.json()
 }
-
-function TranscriptionSection({
-  videoId,
-  skipAutoTranscription,
-}: {
-  videoId: string
-  skipAutoTranscription?: boolean
-}) {
-  const [transcription, setTranscription] = useState<Transcription | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [isEditing, setIsEditing] = useState(false)
-  const [editedText, setEditedText] = useState('')
-  const [originalText, setOriginalText] = useState('')
-  const [correctionReason, setCorrectionReason] = useState('')
-
-  useEffect(() => {
-    loadTranscription()
-  }, [videoId])
-
-  const loadTranscription = async () => {
-    try {
-      setLoading(true)
-      const response = await fetch(`/api/v1/videos/${videoId}/transcription`)
-      const data = await response.json()
-      if (data.data) {
-        setTranscription(data.data)
-        setEditedText(data.data.text)
-        setOriginalText(data.data.text)
-      }
-    } catch (err) {
-      console.error('Failed to load transcription')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const hasChanges = () => editedText.trim() !== originalText.trim()
-
-  const submitCorrection = () => {
-    if (!editedText.trim() || !hasChanges()) return
-
-    router.post(
-      `/api/v1/videos/${videoId}/transcription/correct`,
-      { text: editedText, reason: correctionReason },
-      {
-        preserveState: true,
-        onSuccess: () => {
-          setIsEditing(false)
-          setCorrectionReason('')
-          loadTranscription()
-        },
-      }
-    )
-  }
-
-  if (loading) {
-    return (
-      <div className="bg-yellow-50 border-4 border-black p-4">
-        <div className="animate-pulse">
-          <div className="h-4 bg-gray-300 w-3/4 mb-2"></div>
-          <div className="h-4 bg-gray-300 w-1/2"></div>
-        </div>
-      </div>
-    )
-  }
-
-  if (!transcription) {
-    return (
-      <div className="bg-yellow-50 border-4 border-black p-4">
-        <p className="font-bold uppercase text-sm">
-          {skipAutoTranscription ? 'Aucune transcription' : 'Transcription en cours...'}
-        </p>
-      </div>
-    )
-  }
-
-  return (
-    <div className="bg-yellow-50 border-4 border-black p-4">
-      <div className="flex justify-between items-center mb-3 border-b-2 border-black pb-2">
-        <h3 className="font-black uppercase text-sm">TRANSCRIPTION</h3>
-        <div className="flex items-center gap-2">
-          <span className="px-2 py-1 bg-black text-white text-xs font-bold uppercase">
-            {transcription.language}
-          </span>
-          {transcription.pointsAwarded > 0 && (
-            <span className="px-2 py-1 bg-green-400 text-black text-xs font-bold uppercase border-2 border-black">
-              +{transcription.pointsAwarded} PTS
-            </span>
-          )}
-        </div>
-      </div>
-
-      {isEditing ? (
-        <div className="space-y-3">
-          <textarea
-            value={editedText}
-            onChange={(e) => setEditedText(e.target.value)}
-            className="w-full h-40 p-3 border-4 border-black bg-white focus:bg-yellow-50 focus:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] outline-none text-base font-medium resize-none"
-            placeholder="Corrigez la transcription..."
-          />
-          <input
-            type="text"
-            value={correctionReason}
-            onChange={(e) => setCorrectionReason(e.target.value)}
-            className="w-full p-3 border-4 border-black bg-white focus:bg-yellow-50 focus:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] outline-none text-base font-medium"
-            placeholder="Raison de la correction (optionnel)"
-          />
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              onClick={submitCorrection}
-              disabled={!hasChanges()}
-              className="h-auto flex-1 rounded-none bg-green-400 text-black hover:bg-green-300 border-4 border-black px-4 py-3 font-black uppercase shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-2px] hover:translate-y-[-2px] hover:shadow-[6px_6px_0px_0px_rgba(0,0,0,1)] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              <CheckIcon />
-              SOUMETTRE (+10 PTS)
-            </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                setIsEditing(false)
-                setEditedText(originalText)
-                setCorrectionReason('')
-              }}
-              className="h-auto rounded-none border-4 bg-gray-300 text-black hover:bg-gray-200 border-black px-4 py-3 font-black uppercase shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-2px] hover:translate-y-[-2px] transition-all"
-            >
-              ANNULER
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <>
-          <p className="whitespace-pre-wrap break-words font-medium text-lg leading-relaxed mb-4">
-            {transcription.text}
-          </p>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-black pt-3">
-            <span className="text-xs font-bold text-gray-500 uppercase">
-              Révision nº {transcription.revisionNumber}
-            </span>
-            <Button
-              type="button"
-              onClick={() => setIsEditing(true)}
-              className="h-auto rounded-none border-4 bg-magenta hover:bg-magenta border-black px-4 py-2 font-black uppercase shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-2px] hover:translate-y-[-2px] hover:shadow-[6px_6px_0px_0px_rgba(0,0,0,1)] transition-all flex items-center gap-2 text-white"
-            >
-              <EditIcon />
-              CORRIGER (+10 PTS)
-            </Button>
-          </div>
-        </>
-      )}
-    </div>
-  )
-}
-
-function PeopleAndCategories({
-  details,
-  onPersonClick,
-}: {
-  details: VideoDetails
-  onPersonClick?: (person: Person) => void
-}) {
-  return (
-    <section className="space-y-4 border-4 border-black bg-gray-100 p-4">
-      <div>
-        <h3 className="mb-2 text-sm font-black uppercase">Personnes</h3>
-        <div className="flex flex-wrap gap-2">
-          {details.persons.length ? (
-            details.persons.map((person) =>
-              onPersonClick ? (
-                <Button
-                  key={person.id}
-                  type="button"
-                  onClick={() => onPersonClick(person)}
-                  className="h-auto rounded-none border-2 border-black bg-cyan px-3 py-1.5 text-sm font-bold text-black hover:bg-black hover:text-white"
-                >
-                  {person.name}
-                </Button>
-              ) : (
-                <span
-                  key={person.id}
-                  className="border-2 border-black bg-cyan px-3 py-1.5 text-sm font-bold"
-                >
-                  {person.name}
-                </span>
-              )
-            )
-          ) : (
-            <span className="text-sm text-gray-600">Aucune personne identifiée</span>
-          )}
-        </div>
-      </div>
-      <div>
-        <h3 className="mb-2 text-sm font-black uppercase">Catégories</h3>
-        <div className="flex flex-wrap gap-2">
-          {details.categories.length ? (
-            details.categories.map((category) => (
-              <span key={category.id} className={categoryTagClass}>
-                {category.name}
-              </span>
-            ))
-          ) : (
-            <span className="text-sm text-gray-600">Aucune catégorie</span>
-          )}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-const navigationButtonClass =
-  'h-9 gap-1 rounded-none border-2 border-black bg-white px-2 font-black text-black hover:bg-yellow-300 aria-disabled:opacity-40'
 
 export default function VideoModal({
   video,
@@ -341,65 +90,87 @@ export default function VideoModal({
   onClose,
   ...props
 }: VideoModalProps) {
-  const closeRef = useRef<HTMLButtonElement>(null)
+  const player = useRef<HTMLVideoElement>(null)
   const lookup = useRef<AbortController | null>(null)
-  const [linkedDetails, setLinkedDetails] = useState<{
-    anchorId: string
-    details: VideoDetailsResponse
-  } | null>(null)
+  const [linked, setLinked] = useState<LinkedVideo | null>(null)
+  const [returnMs, setReturnMs] = useState<number | null>(null)
   const [opening, setOpening] = useState(false)
   const [openError, setOpenError] = useState('')
-  const related = linkedDetails?.anchorId === video?.id ? linkedDetails?.details : undefined
-  const currentVideo = related?.video ?? video
-  const index = currentVideo ? videoIds.indexOf(currentVideo.id) : -1
-  const previous = index > 0 ? videoIds[index - 1] : undefined
-  const next = index >= 0 ? videoIds[index + 1] : undefined
+  const [muted, setMuted] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const [wide, setWide] = useState(false)
+  const active = linked && linked.anchorId === video?.id ? linked : null
+  const current = active?.details.video ?? video
+  // Linked versions can be outside a grouped or filtered result set.
+  const currentIndex = current ? videoIds.indexOf(current.id) : -1
+  const index = currentIndex < 0 && video ? videoIds.indexOf(video.id) : currentIndex
 
-  useEffect(() => () => lookup.current?.abort(), [])
+  useEffect(() => {
+    const screen = window.matchMedia(
+      '(min-width: 900px), (min-width: 640px) and (orientation: landscape)'
+    )
+    const update = () => setWide(screen.matches)
+    update()
+    screen.addEventListener('change', update)
+    return () => screen.removeEventListener('change', update)
+  }, [])
 
-  function resetRelatedVideo() {
+  useEffect(() => {
+    if (!video) {
+      player.current?.pause()
+      setCollapsed(false)
+    }
+    reset()
+    return () => {
+      lookup.current?.abort()
+      lookup.current = null
+    }
+  }, [video?.id])
+
+  function reset() {
     lookup.current?.abort()
     lookup.current = null
-    setLinkedDetails(null)
+    setLinked(null)
+    setReturnMs(null)
     setOpening(false)
     setOpenError('')
   }
 
-  function closeVideo() {
-    resetRelatedVideo()
+  function close() {
+    player.current?.pause()
+    reset()
     onClose()
   }
 
-  function goToVideo(id: string) {
-    resetRelatedVideo()
-    closeRef.current?.focus()
+  function navigate(id: string) {
+    if (active && id === video?.id) return back()
+    reset()
     onNavigate(id)
   }
 
-  async function openRelatedVideo(id: string, kind: 'source' | 'draft' | 'related') {
+  function back() {
+    reset()
+    setReturnMs(active?.returnMs ?? null)
+  }
+
+  async function openVideo(id: string, draft = false) {
     if (!video || lookup.current) return
+    if (id === video.id) return back()
     const controller = new AbortController()
     lookup.current = controller
     setOpening(true)
     setOpenError('')
     try {
-      const response = await fetch(`/api/v1/videos/${id}/details`, {
-        headers: { Accept: 'application/json' },
-        redirect: 'error',
-        signal: controller.signal,
-      })
-      if (!response.ok) {
-        if (!controller.signal.aborted) setOpenError('Cette vidéo est devenue indisponible.')
-        return
-      }
-      const details: VideoDetailsResponse = await response.json()
+      const details = await fetchDetails(id, controller.signal)
       if (controller.signal.aborted) return
-
-      setLinkedDetails({ anchorId: video.id, details })
-      closeRef.current?.focus()
-      if (kind === 'draft') props.onRemixOpen?.()
+      setLinked({
+        anchorId: video.id,
+        details,
+        returnMs: active?.returnMs ?? Math.round((player.current?.currentTime ?? 0) * 1000),
+      })
+      if (draft) props.onRemixOpen?.()
     } catch {
-      if (!controller.signal.aborted) setOpenError('Impossible d’ouvrir cette vidéo.')
+      if (!controller.signal.aborted) setOpenError('Cette version est indisponible.')
     } finally {
       if (!controller.signal.aborted) {
         lookup.current = null
@@ -408,390 +179,497 @@ export default function VideoModal({
     }
   }
 
-  function navigateWithArrow(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
-      return
-    if (!(event.target instanceof Element)) return
-    if (
-      event.target.closest(
-        'form, input, textarea, select, video, [contenteditable], [role="combobox"]'
-      )
-    )
-      return
-
-    const target =
-      event.key === 'ArrowLeft' ? previous : event.key === 'ArrowRight' ? next : undefined
-    if (!target) return
-
-    event.preventDefault()
-    goToVideo(target)
-  }
-
   return (
     <MorphingModal
-      viewId={currentVideo ? 'video' : null}
-      onClose={closeVideo}
+      viewId={current ? 'video' : null}
+      onClose={close}
       placement="center"
       ariaLabel="Fiche vidéo"
       labels={{ close: 'Fermer via l’arrière-plan' }}
-      className="max-w-6xl rounded-none border-4 border-black bg-white text-black shadow-[8px_8px_0_black]"
+      className={
+        wide
+          ? 'max-w-[84rem] rounded-none border-2 border-black bg-[#fffdf6] shadow-[6px_6px_0_#131313]'
+          : 'w-screen max-w-none shrink-0 rounded-none border-0 bg-[#fffdf6]'
+      }
       contentClassName="p-0"
-      backdropClassName="bg-black/75"
+      backdropClassName="bg-stone-800/35"
     >
-      {currentVideo && (
-        <div
-          className="flex h-[min(52rem,calc(100dvh-2.5rem))] flex-col"
-          onKeyDown={navigateWithArrow}
-        >
-          <span className="sr-only" role="status">
-            {currentVideo.title || 'Sans titre'}
-          </span>
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b-4 border-black bg-white p-2">
-            <nav aria-label="Navigation entre les vidéos" className="flex min-w-0 gap-2">
-              <Button
-                type="button"
-                aria-label="Vidéo précédente"
-                aria-keyshortcuts="ArrowLeft"
-                aria-disabled={!previous}
-                onClick={() => previous && goToVideo(previous)}
-                className={navigationButtonClass}
-              >
-                <ChevronLeft aria-hidden="true" className="size-5" />
-                <span className="hidden sm:inline">Précédente</span>
-              </Button>
-              <Button
-                type="button"
-                aria-label="Vidéo suivante"
-                aria-keyshortcuts="ArrowRight"
-                aria-disabled={!next}
-                onClick={() => next && goToVideo(next)}
-                className={navigationButtonClass}
-              >
-                <span className="hidden sm:inline">Suivante</span>
-                <ChevronRight aria-hidden="true" className="size-5" />
-              </Button>
-              {related && related.video.id !== video?.id && (
-                <Button
-                  type="button"
-                  aria-label="Revenir à la fiche de départ"
-                  onClick={() => {
-                    resetRelatedVideo()
-                    closeRef.current?.focus()
-                  }}
-                  className={navigationButtonClass}
-                >
-                  <ArrowLeft aria-hidden="true" className="size-5" />
-                  <span className="hidden md:inline">Revenir à la fiche de départ</span>
-                </Button>
-              )}
-            </nav>
-            <Button
-              ref={closeRef}
-              type="button"
-              aria-label="Fermer la fiche"
-              aria-keyshortcuts="Escape"
-              onClick={closeVideo}
-              className="h-9 shrink-0 gap-1 rounded-none border-2 border-black bg-red-500 px-2 font-black text-black hover:bg-red-400"
-            >
-              <X aria-hidden="true" className="size-5" />
-              <span className="hidden sm:inline">Fermer</span>
-            </Button>
-          </div>
-          {openError && (
-            <p role="alert" className="border-b-2 border-black px-3 py-2 text-red-700">
-              {openError}
-            </p>
-          )}
-          <VideoModalContent
-            key={currentVideo.id}
-            {...props}
-            video={currentVideo}
-            initialDetails={related}
-            openingVideo={opening}
-            onOpenVideo={(id, kind) => void openRelatedVideo(id, kind)}
-            onClose={closeVideo}
-          />
-        </div>
+      {current && (
+        <VideoViewer
+          key={current.id}
+          {...props}
+          video={current}
+          startMs={active ? null : (returnMs ?? props.startMs)}
+          openVersions={!active && returnMs === null && props.openVersions}
+          player={player}
+          muted={muted}
+          onMute={setMuted}
+          wide={wide}
+          collapsed={wide && collapsed}
+          onCollapse={setCollapsed}
+          initialDetails={active?.details}
+          opening={opening}
+          openError={openError}
+          onOpen={openVideo}
+          onBack={active ? back : undefined}
+          previous={index > 0 ? videoIds[index - 1] : undefined}
+          next={index >= 0 ? videoIds[index + 1] : undefined}
+          onNavigate={navigate}
+          onClose={close}
+        />
       )}
     </MorphingModal>
   )
 }
 
-function VideoModalContent({
+interface ViewerProps extends Omit<VideoModalProps, 'video' | 'videoIds'> {
+  video: Video
+  player: React.RefObject<HTMLVideoElement | null>
+  muted: boolean
+  onMute: (value: boolean) => void
+  wide: boolean
+  collapsed: boolean
+  onCollapse: (value: boolean) => void
+  initialDetails?: VideoDetailsResponse
+  opening: boolean
+  openError: string
+  onOpen: (id: string, draft?: boolean) => void
+  onBack?: () => void
+  previous?: string
+  next?: string
+}
+
+function VideoViewer({
   video,
+  player,
   userId,
+  startMs,
+  openVersions,
+  muted,
+  onMute,
+  wide,
+  collapsed,
+  onCollapse,
+  initialDetails,
+  opening,
+  openError,
+  onOpen,
+  onBack,
   onClose,
   onDelete,
   onPersonClick,
   onDetailsChange,
-  initialDetails,
-  openingVideo,
-  onOpenVideo,
-}: Omit<VideoModalProps, 'video' | 'videoIds' | 'onNavigate'> & {
-  video: Video
-  initialDetails?: VideoDetailsResponse
-  openingVideo: boolean
-  onOpenVideo: (id: string, kind: 'source' | 'draft' | 'related') => void
-}) {
-  const [details, setDetails] = useState<VideoDetailsResponse | null>(initialDetails ?? null)
-  const [detailsError, setDetailsError] = useState(false)
+  previous,
+  next,
+  onNavigate,
+}: ViewerProps) {
+  const [details, setDetails] = useState(initialDetails)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [panel, setPanel] = useState<Panel | null>(openVersions ? 'versions' : null)
+  const [hideVersions, setHideVersions] = useState(false)
   const [shareStatus, setShareStatus] = useState('')
   const [manualLink, setManualLink] = useState('')
-  const [editingDetails, setEditingDetails] = useState(false)
-  const [editingRemix, setEditingRemix] = useState(false)
-  const countedView = useRef(false)
-  const player = useRef<HTMLVideoElement>(null)
+  const playButton = useRef<HTMLButtonElement>(null)
   const remixButton = useRef<HTMLButtonElement>(null)
-
-  function closeRemixEditor() {
-    setEditingRemix(false)
-    requestAnimationFrame(() => remixButton.current?.focus())
-  }
+  const rail = useRef<HTMLElement>(null)
+  const editing = panel === 'edit' || panel === 'remix'
+  const selected = details?.video ?? video
+  const owner = selected.userId === userId
+  const region = VIDEO_TERRITORIES.find((item) => item.id === selected.region)
+  const versions = details?.versions ?? []
+  const credits = { versions, currentId: video.id, opening, onOpen }
+  const showVersions =
+    !collapsed && (panel === 'versions' || (wide && !panel && !hideVersions && versions.length > 1))
 
   useEffect(() => {
     if (initialDetails) return
     const controller = new AbortController()
-    async function load() {
-      try {
-        const response = await fetch(`/api/v1/videos/${video.id}/details`, {
-          signal: controller.signal,
-        })
-        if (!response.ok) throw new Error('Details unavailable')
-        const data: VideoDetailsResponse = await response.json()
+    fetchDetails(video.id, controller.signal)
+      .then((data) => {
         if (!controller.signal.aborted) setDetails(data)
-      } catch {
-        if (!controller.signal.aborted) setDetailsError(true)
-      }
-    }
-    void load()
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true)
+      })
     return () => controller.abort()
-  }, [initialDetails, video.id])
+  }, [initialDetails, video.id, attempt])
 
-  const ownerId = details ? details.video.userId : video.userId
-  const isOwner = ownerId === userId
-  const region = getRegionDisplay(details ? details.region : video.region)
+  // Wait until the dialog has remembered its opener before moving focus inside it.
+  useEffect(() => {
+    queueMicrotask(() => {
+      const target = openVersions ? rail.current : playButton.current
+      target?.focus({ preventScroll: true })
+    })
+  }, [])
 
-  const handleDownload = async (videoId: string) => {
-    try {
-      const response = await fetch(`/videos/${videoId}/download`)
-      if (response.ok) {
-        const blob = await response.blob()
-        const url = window.URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `meme-${videoId}.mp4`
-        document.body.appendChild(a)
-        a.click()
-        window.URL.revokeObjectURL(url)
-        document.body.removeChild(a)
-      }
-    } catch (error) {
-      console.error('Download error:', error)
+  function show(nextPanel: Panel | null) {
+    if (nextPanel === 'remix' || panel === 'remix') player.current?.pause()
+    onCollapse(false)
+    setPanel(nextPanel)
+    requestAnimationFrame(() => {
+      if (rail.current) rail.current.scrollTop = 0
+      if (nextPanel === 'remix') return
+      const target = nextPanel
+        ? rail.current
+        : panel === 'remix'
+          ? remixButton.current
+          : playButton.current
+      target?.focus({ preventScroll: true })
+    })
+  }
+
+  function step(direction: -1 | 1) {
+    const id = direction < 0 ? previous : next
+    if (id && !editing) onNavigate(id)
+  }
+
+  function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+      return
+    if (!(event.target instanceof Element)) return
+    if (
+      event.target.closest(
+        'input, textarea, select, [contenteditable], [role="combobox"], [role="slider"]'
+      )
+    ) {
+      if (event.key === 'Escape') event.stopPropagation()
+      return
+    }
+    if (event.key === 'Escape' && document.fullscreenElement) {
+      event.stopPropagation()
+      return
+    }
+    if (event.key === 'Escape' && panel) {
+      event.preventDefault()
+      show(panel === 'edit' ? 'details' : null)
+      return
+    }
+    if (editing || event.target.closest('form')) return
+    if (event.key === ' ' && !event.target.closest('button, a, summary')) {
+      event.preventDefault()
+      playButton.current?.click()
+    }
+    if (!document.fullscreenElement && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      step(event.key === 'ArrowLeft' ? -1 : 1)
     }
   }
 
-  const handlePersonClick = (person: Person) => {
-    onClose()
-    onPersonClick?.(person)
+  async function share() {
+    const url = new URL('/m/' + video.id, window.location.origin).href
+    try {
+      await navigator.clipboard.writeText(url)
+      setManualLink('')
+      setShareStatus('Lien copié.')
+    } catch {
+      setManualLink(url)
+      setShareStatus('Copie ce lien pour le partager.')
+    }
   }
 
   return (
-    <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1">
-      <div className="min-h-0 min-w-0 border-b-4 border-black bg-black lg:border-r-4 lg:border-b-0">
-        <video
-          ref={player}
-          src={`/api/v1/videos/${video.id}/media`}
-          onPlay={() => {
-            if (isOwner || countedView.current) return
-            countedView.current = true
-            void fetch('/videos/' + video.id + '/url', { redirect: 'error' }).catch(() => {})
-          }}
-          controls
-          preload="metadata"
-          playsInline
-          tabIndex={0}
-          className="block h-full w-full object-contain"
-        />
-      </div>
-
-      <div className="flex min-h-0 min-w-0 flex-col">
-        <div
-          data-video-details-scroll
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-        >
-          <div className="border-b-4 border-black bg-white p-4">
-            <h2 className="mb-3 break-words text-xl leading-tight font-black uppercase md:text-2xl">
-              {(details?.title ?? video.title) || 'Sans titre'}
-            </h2>
-
-            {ownerId ? (
-              <Link href={'/members/' + ownerId} className="mb-3 inline-block font-bold underline">
-                Profil du membre qui a ajouté ce mème
-              </Link>
-            ) : (
-              <p className="mb-3 font-bold">Auteur supprimé</p>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              <span className="px-3 py-1 bg-black text-white font-bold text-sm uppercase whitespace-nowrap">
-                {region.flag} {region.name}
-              </span>
-              <span className="px-3 py-1 bg-gray-200 border-2 border-black font-bold text-sm uppercase whitespace-nowrap">
-                {formatDate(video.createdAt)}
-              </span>
-            </div>
-          </div>
-
-          {/* Scrollable Content */}
-          <div className="space-y-4 p-4">
-            {details?.source && (
-              <Button
+    <div className="meme-viewer" onKeyDown={handleKeys}>
+      <span role="status" className="sr-only">
+        {selected.title || 'Sans titre'}
+      </span>
+      <header className="flex shrink-0 items-center justify-between gap-1 px-1 sm:py-1">
+        <nav className="flex items-center" aria-label="Navigation entre les vidéos">
+          <button
+            type="button"
+            className="viewer-tool"
+            aria-label="Vidéo précédente"
+            aria-keyshortcuts="ArrowLeft"
+            disabled={!previous || editing}
+            onClick={() => step(-1)}
+          >
+            <ChevronLeft aria-hidden />
+            <span className="hidden lg:inline">Précédente</span>
+          </button>
+          <button
+            type="button"
+            className="viewer-tool"
+            aria-label="Vidéo suivante"
+            aria-keyshortcuts="ArrowRight"
+            disabled={!next || editing}
+            onClick={() => step(1)}
+          >
+            <span className="hidden lg:inline">Suivante</span>
+            <ChevronRight aria-hidden />
+          </button>
+          {onBack && !editing && (
+            <button
+              type="button"
+              className="viewer-tool"
+              aria-label="Revenir à la fiche de départ"
+              title="Revenir à la fiche de départ"
+              onClick={onBack}
+            >
+              <ArrowLeft aria-hidden />
+              <span className="hidden md:inline">Retour</span>
+            </button>
+          )}
+        </nav>
+        <div className="flex items-center">
+          {editing ? (
+            <button
+              type="button"
+              className="viewer-tool"
+              onClick={() => show(panel === 'edit' ? 'details' : null)}
+            >
+              <ArrowLeft aria-hidden /> Retour au lecteur
+            </button>
+          ) : (
+            <>
+              <button
                 type="button"
-                disabled={openingVideo}
-                title={details.source.title || 'Sans titre'}
-                onClick={() => details.source && onOpenVideo(details.source.id, 'source')}
-                className="h-auto rounded-none border-2 border-black bg-white px-3 py-1.5 text-left text-sm font-bold text-black hover:bg-yellow-300"
+                className="viewer-tool"
+                aria-label="Versions de ce mème"
+                aria-expanded={showVersions}
+                onClick={() => {
+                  setHideVersions(showVersions)
+                  show(showVersions ? null : 'versions')
+                }}
               >
-                Voir le mème d’origine
-              </Button>
-            )}
-            {editingRemix && (
+                <Layers aria-hidden />
+                <span className={onBack ? 'hidden sm:inline' : ''}>Versions</span>
+              </button>
+              <button
+                type="button"
+                className="viewer-tool"
+                aria-label="Détails"
+                aria-expanded={panel === 'details' && !collapsed}
+                onClick={() => show(panel === 'details' && !collapsed ? null : 'details')}
+              >
+                <Info aria-hidden />
+                <span className="hidden min-[360px]:inline">Détails</span>
+              </button>
+              {wide && (
+                <button
+                  type="button"
+                  className="viewer-tool"
+                  aria-label={collapsed ? 'Afficher la fiche' : 'Replier la fiche'}
+                  aria-expanded={!collapsed}
+                  onClick={() => onCollapse(!collapsed)}
+                >
+                  {collapsed ? <PanelRightOpen aria-hidden /> : <PanelRightClose aria-hidden />}
+                </button>
+              )}
+            </>
+          )}
+          <button
+            type="button"
+            className="viewer-tool"
+            aria-label="Fermer la fiche"
+            aria-keyshortcuts="Escape"
+            onClick={onClose}
+          >
+            <X aria-hidden />
+            <span className="hidden lg:inline">Fermer</span>
+          </button>
+        </div>
+      </header>
+      {openError && (
+        <p className="px-3 py-1 text-sm font-bold text-red-800" role="alert">
+          {openError}
+        </p>
+      )}
+      <div
+        className="viewer-layout"
+        data-panel={panel || undefined}
+        data-collapsed={collapsed || undefined}
+      >
+        <VideoPlayer
+          videoId={video.id}
+          player={player}
+          playButton={playButton}
+          editing={panel === 'remix'}
+          muted={muted}
+          onMute={onMute}
+          startMs={startMs}
+          autoPlay={!openVersions}
+          onSwipe={step}
+          onView={() => {
+            if (!owner)
+              void fetch('/videos/' + video.id + '/url', { redirect: 'error' }).catch(() => {})
+          }}
+        />
+
+        {!collapsed && (
+          <aside
+            ref={rail}
+            tabIndex={-1}
+            aria-label="Fiche du mème"
+            className="viewer-rail"
+            data-video-details-scroll
+          >
+            {panel === 'remix' ? (
               <VideoRemixEditor
                 videoId={video.id}
-                title={details?.title ?? video.title}
+                title={selected.title}
                 player={player}
-                opening={openingVideo}
-                onOpenVideo={(id) => onOpenVideo(id, 'draft')}
-                onClose={closeRemixEditor}
+                opening={opening}
+                onOpenVideo={(id) => onOpen(id, true)}
+                onClose={() => show(null)}
               />
-            )}
-            {details?.canEdit && !editingDetails && !editingRemix && (
-              <Button
-                type="button"
-                onClick={() => setEditingDetails(true)}
-                className="h-auto rounded-none border-2 border-black bg-yellow-400 px-4 py-2 font-black text-black hover:bg-yellow-300"
-              >
-                Modifier la fiche
-              </Button>
-            )}
-            {details &&
-              (editingDetails ? (
-                <VideoDetailsEditor
-                  details={details}
-                  onCancel={() => setEditingDetails(false)}
-                  onSave={(updated) => {
-                    setDetails(updated)
-                    setEditingDetails(false)
-                    onDetailsChange?.(updated)
-                  }}
-                />
-              ) : (
-                <PeopleAndCategories
-                  details={details}
-                  onPersonClick={onPersonClick ? handlePersonClick : undefined}
-                />
-              ))}
-            {detailsError && <p role="status">Impossible de charger la fiche.</p>}
-            <TranscriptionSection
-              videoId={video.id}
-              skipAutoTranscription={
-                details?.video?.skipAutoTranscription ?? video.skipAutoTranscription
-              }
-            />
-            {details && details.related.length > 0 && (
-              <nav aria-label="Mèmes associés" className="space-y-2 border-4 border-black p-4">
-                <h3 className="font-black uppercase">Mèmes associés</h3>
-                <ul>
-                  {details.related.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        className="text-left font-bold underline"
-                        disabled={openingVideo}
-                        onClick={() => onOpenVideo(item.id, 'related')}
+            ) : panel === 'edit' && details ? (
+              <VideoDetailsEditor
+                details={details}
+                onCancel={() => show('details')}
+                onSave={(updated) => {
+                  setDetails(updated)
+                  show('details')
+                  onDetailsChange?.(updated)
+                }}
+              />
+            ) : (
+              <>
+                {(!panel || wide) && (
+                  <div className="space-y-2 lg:space-y-3">
+                    {(wide || !selected.isPublished) && (
+                      <div className="flex items-center gap-2 text-xs font-bold">
+                        {region && (
+                          <span className="bg-[#95edf1] px-2 py-1 text-[11px] font-black uppercase">
+                            {region.name}
+                          </span>
+                        )}
+                        {!selected.isPublished && <span>Privé</span>}
+                        {wide && <span>{formatDate(selected.createdAt)}</span>}
+                      </div>
+                    )}
+                    <h2
+                      className={`leading-[1.05] font-black tracking-[-.045em] uppercase ${wide ? 'text-2xl lg:text-3xl' : 'text-xl line-clamp-2'}`}
+                    >
+                      {selected.title || 'Sans titre'}
+                    </h2>
+                    <VideoCredits {...credits} />
+                    {wide && panel !== 'details' && selected.description && (
+                      <p className="text-sm text-[#55554e] line-clamp-3">{selected.description}</p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 pr-1 pb-1">
+                      {(owner || selected.isPublished) && (
+                        <Button
+                          ref={remixButton}
+                          className="viewer-action viewer-remix"
+                          onClick={() => show('remix')}
+                        >
+                          <Scissors aria-hidden />
+                          Créer un remix
+                        </Button>
+                      )}
+                      {selected.isPublished && (
+                        <button
+                          type="button"
+                          className="viewer-action"
+                          aria-label="Copier le lien du mème"
+                          title="Copier le lien du mème"
+                          onClick={share}
+                        >
+                          <Share2 aria-hidden />
+                        </button>
+                      )}
+                      <a
+                        className="viewer-action"
+                        aria-label="Télécharger"
+                        title="Télécharger"
+                        href={`/videos/${video.id}/download`}
+                        download
                       >
-                        {item.title || 'Sans titre'}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-            )}
-            {details && <SaveVideoButton key={video.id} videoId={video.id} saved={details.saved} onChange={saved=>setDetails(current=>current && {...current,saved})} />}
-            {video.isPublished && <ReportVideo key={video.id} videoId={video.id} />}
-            <Link className="inline-block font-bold underline" href={'/playlists?add=' + video.id}>Ajouter à une liste de lecture</Link>
-            {video.isPublished && (
-              <section aria-label="Partager le mème" className="space-y-2">
-                <Button
-                  type="button"
-                  className="h-auto rounded-none border-2 border-black bg-white px-3 py-2 font-bold text-black"
-                  onClick={async () => {
-                    const url = new URL('/m/' + video.id, window.location.origin).href
-                    try {
-                      await navigator.clipboard.writeText(url)
-                      setShareStatus('Lien copié.')
-                    } catch {
-                      setManualLink(url)
-                      setShareStatus('Copie le lien ci-dessous.')
-                    }
-                  }}
-                >
-                  Copier le lien du mème
-                </Button>
-                {shareStatus && <p role="status">{shareStatus}</p>}
-                {manualLink && (
-                  <input
-                    aria-label="Lien à partager"
-                    className="w-full border-2 border-black p-2"
-                    readOnly
-                    value={manualLink}
-                    onFocus={(e) => e.target.select()}
-                  />
+                        <Download aria-hidden />
+                      </a>
+                      {details && (
+                        <SaveVideoButton
+                          compact
+                          videoId={video.id}
+                          saved={details.saved}
+                          onChange={(saved) =>
+                            setDetails((current) => current && { ...current, saved })
+                          }
+                        />
+                      )}
+                    </div>
+                    {shareStatus && (
+                      <p className="text-sm font-bold" role="status">
+                        {shareStatus}
+                      </p>
+                    )}
+                    {manualLink && (
+                      <input
+                        aria-label="Lien à partager"
+                        className="w-full border-2 border-black p-2"
+                        readOnly
+                        value={manualLink}
+                        onFocus={(event) => event.target.select()}
+                      />
+                    )}
+                  </div>
                 )}
-              </section>
+                {failed && (
+                  <p role="alert">
+                    Impossible de charger la fiche.{' '}
+                    <button
+                      type="button"
+                      className="font-bold underline"
+                      onClick={() => {
+                        setFailed(false)
+                        setAttempt(attempt + 1)
+                      }}
+                    >
+                      Réessayer
+                    </button>
+                  </p>
+                )}
+                {!details && !failed && <p role="status">Chargement…</p>}
+                {details && showVersions && (
+                  <div className={wide ? 'mt-6' : ''}>
+                    <VideoVersions
+                      {...credits}
+                      onOpen={(id) => {
+                        if (id !== video.id) return onOpen(id)
+                        show(null)
+                        if (player.current?.paused) playButton.current?.click()
+                      }}
+                    />
+                  </div>
+                )}
+                {details && panel === 'details' && (
+                  <div className="mt-3 space-y-4 text-sm">
+                    {!wide && (
+                      <>
+                        <h2 className="text-xl font-black tracking-tight">
+                          {selected.title || 'Sans titre'}
+                        </h2>
+                        <VideoCredits {...credits} />
+                        <p>
+                          {region && `${region.name} · `}
+                          {formatDate(selected.createdAt)}
+                        </p>
+                      </>
+                    )}
+                    {selected.description && (
+                      <p className="whitespace-pre-wrap">{selected.description}</p>
+                    )}
+                    <VideoInformation
+                      details={details}
+                      opening={opening}
+                      onOpen={onOpen}
+                      onEdit={() => show('edit')}
+                      onDelete={owner ? onDelete : undefined}
+                      onPersonClick={
+                        onPersonClick
+                          ? (person) => {
+                              onClose()
+                              onPersonClick(person)
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
+              </>
             )}
-            <Suspense fallback={<p>Chargement des commentaires…</p>}>
-              <VideoComments key={video.id} videoId={video.id} />
-            </Suspense>
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t-4 border-black bg-gray-50 p-2 sm:p-3">
-          <Button
-            type="button"
-            onClick={() => handleDownload(video.id)}
-            className="h-auto gap-2 rounded-none border-2 border-black bg-white px-3 py-1.5 font-black text-black uppercase hover:bg-yellow-300"
-          >
-            <DownloadIcon />
-            Télécharger
-          </Button>
-
-          {(isOwner || video.isPublished) && !editingRemix && !editingDetails && (
-            <Button
-              ref={remixButton}
-              type="button"
-              onClick={() => setEditingRemix(true)}
-              className="h-auto gap-2 rounded-none border-2 border-black bg-yellow-300 px-3 py-1.5 font-black text-black hover:bg-yellow-400"
-            >
-              <Scissors aria-hidden="true" className="size-4" />
-              Créer un extrait
-            </Button>
-          )}
-
-          {isOwner && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                if (confirm('Supprimer cette video ? Cette action est irreversible.')) {
-                  onDelete(video.id)
-                }
-              }}
-              className="h-auto rounded-none border-transparent px-2 py-1 text-xs font-bold text-gray-600 hover:text-red-700"
-            >
-              Supprimer cette vidéo
-            </Button>
-          )}
-        </div>
+          </aside>
+        )}
       </div>
     </div>
   )
