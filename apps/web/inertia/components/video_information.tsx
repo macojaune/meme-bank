@@ -1,12 +1,12 @@
-import { useState, useEffect, lazy, Suspense } from 'react'
+import { useState, useEffect } from 'react'
 import { Link, router } from '@inertiajs/react'
 import { Check, Pencil } from 'lucide-react'
 import { Button } from '~/components/motion/button/base'
 import { categoryTagClass } from './category_picker'
 import ReportVideo from './report_video'
+import VideoComments from './video_comments'
 import type { VideoDetails } from './video_details_editor'
 
-const VideoComments = lazy(() => import('./video_comments'))
 type Person = VideoDetails['persons'][number]
 
 interface Transcription {
@@ -290,9 +290,7 @@ export default function VideoInformation({
         </nav>
       )}
       {video.isPublished && <ReportVideo videoId={video.id} />}
-      <Suspense fallback={<p>Chargement des commentaires…</p>}>
-        <VideoComments videoId={video.id} />
-      </Suspense>
+      <VideoComments videoId={video.id} />
       {details.canEdit && (
         <Button className="viewer-action" onClick={onEdit}>
           Modifier la fiche
