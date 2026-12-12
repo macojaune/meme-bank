@@ -207,6 +207,12 @@ router
       .where('id', router.matchers.uuid())
 
     router
+      .post('/videos/:id/edits', '#controllers/video_edits_controller.store')
+      .where('id', router.matchers.uuid())
+    router
+      .get('/video-edits/:id', '#controllers/video_edits_controller.show')
+      .where('id', router.matchers.uuid())
+    router
       .post('/videos/:id/remixes', '#controllers/video_remixes_controller.store')
       .where('id', router.matchers.uuid())
     router

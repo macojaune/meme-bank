@@ -1,6 +1,6 @@
 import SaveVideoButton from './save_video_button'
 import VideoInformation from './video_information'
-import { useState, useEffect, useRef, type KeyboardEvent } from 'react'
+import { useCallback, useState, useEffect, useRef, type KeyboardEvent } from 'react'
 import {
   ArrowLeft,
   ChevronLeft,
@@ -61,7 +61,10 @@ interface VideoModalProps {
   onClose: () => void
   onDelete: (videoId: string) => void
   onPersonClick?: (person: Person) => void
-  onDetailsChange?: (details: VideoDetails) => void
+  onDetailsChange?: (
+    details: VideoDetails,
+    media?: Pick<Video, 'thumbnailPath' | 'durationSeconds'>
+  ) => void
   onRemixOpen?: () => void
 }
 
@@ -70,7 +73,7 @@ function formatDate(dateString: string): string {
   return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-type Panel = 'details' | 'versions' | 'edit' | 'remix'
+type Panel = 'details' | 'versions' | 'edit' | 'edit-video' | 'remix'
 type LinkedVideo = { anchorId: string; details: VideoDetailsResponse; returnMs: number }
 
 async function fetchDetails(id: string, signal: AbortSignal): Promise<VideoDetailsResponse> {
@@ -273,7 +276,11 @@ function VideoViewer({
   const playButton = useRef<HTMLButtonElement>(null)
   const remixButton = useRef<HTMLButtonElement>(null)
   const rail = useRef<HTMLElement>(null)
-  const editing = panel === 'edit' || panel === 'remix'
+  const [editedMediaVersion, setEditedMediaVersion] = useState<string>()
+  const [savingVideo, setSavingVideo] = useState(false)
+  const [videoSaved, setVideoSaved] = useState(false)
+  const editingMedia = panel === 'remix' || panel === 'edit-video'
+  const editing = panel === 'edit' || editingMedia
   const selected = details?.video ?? video
   const owner = selected.userId === userId
   const region = VIDEO_TERRITORIES.find((item) => item.id === selected.region)
@@ -303,13 +310,38 @@ function VideoViewer({
     })
   }, [])
 
+  const onVideoSaved = useCallback(
+    async (signal: AbortSignal) => {
+      const updated = await fetchDetails(video.id, signal)
+      if (signal.aborted) return
+      setDetails(updated)
+      setEditedMediaVersion(updated.mediaVersion)
+      setSavingVideo(false)
+      setVideoSaved(true)
+      setPanel('edit')
+      requestAnimationFrame(() => {
+        if (rail.current) rail.current.scrollTop = 0
+        rail.current?.focus({ preventScroll: true })
+      })
+      const { thumbnailPath, durationSeconds } = updated.video
+      onDetailsChange?.(updated, {
+        durationSeconds,
+        thumbnailPath: thumbnailPath
+          ? thumbnailPath + '?v=' + encodeURIComponent(updated.mediaVersion)
+          : null,
+      })
+    },
+    [video.id, onDetailsChange]
+  )
+
   function show(nextPanel: Panel | null) {
-    if (nextPanel === 'remix' || panel === 'remix') player.current?.pause()
+    if (nextPanel === 'remix' || nextPanel === 'edit-video' || editingMedia) player.current?.pause()
+    setVideoSaved(false)
     onCollapse(false)
     setPanel(nextPanel)
     requestAnimationFrame(() => {
       if (rail.current) rail.current.scrollTop = 0
-      if (nextPanel === 'remix') return
+      if (nextPanel === 'remix' || nextPanel === 'edit-video') return
       const target = nextPanel
         ? rail.current
         : panel === 'remix'
@@ -317,6 +349,14 @@ function VideoViewer({
           : playButton.current
       target?.focus({ preventScroll: true })
     })
+  }
+
+  function goBack() {
+    if (panel === 'edit-video') {
+      if (!savingVideo) show('edit')
+      return
+    }
+    show(panel === 'edit' ? 'details' : null)
   }
 
   function step(direction: -1 | 1) {
@@ -328,6 +368,12 @@ function VideoViewer({
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
       return
     if (!(event.target instanceof Element)) return
+    if (event.key === 'Escape' && panel === 'edit-video' && !document.fullscreenElement) {
+      event.preventDefault()
+      event.stopPropagation()
+      goBack()
+      return
+    }
     if (
       event.target.closest(
         'input, textarea, select, [contenteditable], [role="combobox"], [role="slider"]'
@@ -342,7 +388,7 @@ function VideoViewer({
     }
     if (event.key === 'Escape' && panel) {
       event.preventDefault()
-      show(panel === 'edit' ? 'details' : null)
+      goBack()
       return
     }
     if (editing || event.target.closest('form')) return
@@ -415,9 +461,11 @@ function VideoViewer({
             <button
               type="button"
               className="viewer-tool"
-              onClick={() => show(panel === 'edit' ? 'details' : null)}
+              onClick={goBack}
+              disabled={panel === 'edit-video' && savingVideo}
             >
-              <ArrowLeft aria-hidden /> Retour au lecteur
+              <ArrowLeft aria-hidden />{' '}
+              {panel === 'edit-video' ? 'Retour à la fiche' : 'Retour au lecteur'}
             </button>
           ) : (
             <>
@@ -480,14 +528,15 @@ function VideoViewer({
         data-collapsed={collapsed || undefined}
       >
         <VideoPlayer
+          key={editedMediaVersion}
           videoId={video.id}
           player={player}
           playButton={playButton}
-          editing={panel === 'remix'}
+          editing={editingMedia}
           muted={muted}
           onMute={onMute}
-          startMs={startMs}
-          autoPlay={!openVersions}
+          startMs={editedMediaVersion ? null : startMs}
+          autoPlay={!editedMediaVersion && !openVersions}
           onSwipe={step}
           onView={() => {
             if (!owner)
@@ -503,26 +552,50 @@ function VideoViewer({
             className="viewer-rail"
             data-video-details-scroll
           >
-            {panel === 'remix' ? (
+            {(panel === 'edit' || panel === 'edit-video') && details && (
+              <div hidden={panel === 'edit-video'}>
+                {videoSaved && (
+                  <p role="status" className="mb-3 bg-[#95edf1] px-3 py-2 text-sm font-bold">
+                    Vidéo modifiée. Pense à enregistrer les changements de la fiche.
+                  </p>
+                )}
+                <VideoDetailsEditor
+                  details={details}
+                  onEditVideo={details.canEditVideo ? () => show('edit-video') : undefined}
+                  onCancel={() => show('details')}
+                  onSave={(updated) => {
+                    setDetails(updated)
+                    show('details')
+                    onDetailsChange?.(updated)
+                  }}
+                />
+              </div>
+            )}
+            {panel === 'edit-video' && details?.canEditVideo && (
               <VideoRemixEditor
                 videoId={video.id}
-                title={selected.title}
                 player={player}
-                opening={opening}
-                onOpenVideo={(id) => onOpen(id, true)}
-                onClose={() => show(null)}
-              />
-            ) : panel === 'edit' && details ? (
-              <VideoDetailsEditor
-                details={details}
-                onCancel={() => show('details')}
-                onSave={(updated) => {
-                  setDetails(updated)
-                  show('details')
-                  onDetailsChange?.(updated)
+                action={{
+                  type: 'edit',
+                  mediaVersion: details.mediaVersion,
+                  onSaved: onVideoSaved,
+                  onBusyChange: setSavingVideo,
                 }}
               />
-            ) : (
+            )}
+            {panel === 'remix' && (
+              <VideoRemixEditor
+                videoId={video.id}
+                player={player}
+                action={{
+                  type: 'remix',
+                  title: selected.title,
+                  opening,
+                  onOpenVideo: (id) => onOpen(id, true),
+                }}
+              />
+            )}
+            {!editing && (
               <>
                 {(!panel || wide) && (
                   <div className="space-y-2 lg:space-y-3">

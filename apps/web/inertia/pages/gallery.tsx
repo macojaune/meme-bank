@@ -263,9 +263,11 @@ export default function Gallery({ uploadedVideoId, userId, likedVideoIds }: Gall
         onClose={closeVideo}
         onDelete={deleteVideo}
         onPersonClick={searchPerson}
-        onDetailsChange={({ id, title, persons, region }) => {
+        onDetailsChange={({ id, title, persons, region }, media) => {
           const update = (video: Video) =>
-            video.id === id ? { ...video, title, persons, region } : video
+            video.id === id
+              ? { ...video, title, persons, region, ...(media && { ...media, match: undefined }) }
+              : video
           setList((current) => current.map(update))
           setSelection((current) => current && { ...current, video: update(current.video) })
         }}

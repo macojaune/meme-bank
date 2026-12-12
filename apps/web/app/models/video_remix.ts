@@ -15,6 +15,9 @@ export default class VideoRemix extends BaseModel {
   declare sourceVideoId: string | null
 
   @column()
+  declare sourceVersion: string | null
+
+  @column()
   declare videoId: string | null
 
   @column()

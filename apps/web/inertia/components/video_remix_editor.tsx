@@ -16,7 +16,7 @@ const buttonClass =
 const inputClasses = {
   field: 'rounded-none border-2 border-black focus-within:ring-2 focus-within:ring-black',
 }
-type Remix = {
+type RenderJob = {
   id: string
   status: 'queued' | 'processing' | 'ready' | 'failed'
   videoId: string | null
@@ -28,10 +28,16 @@ function csrfToken() {
   return raw ? decodeURIComponent(raw.slice('XSRF-TOKEN='.length)) : ''
 }
 
-async function submitRemix(videoId: string, body: string, key: string, signal: AbortSignal) {
+async function submitRender(
+  videoId: string,
+  editOriginal: boolean,
+  body: string,
+  key: string,
+  signal: AbortSignal
+) {
   const endpoint = `/api/v1/videos/${videoId}`
   const send = () =>
-    fetch(`${endpoint}/remixes`, {
+    fetch(`${endpoint}/${editOriginal ? 'edits' : 'remixes'}`, {
       method: 'POST',
       credentials: 'same-origin',
       redirect: 'error',
@@ -52,29 +58,42 @@ async function submitRemix(videoId: string, body: string, key: string, signal: A
   return refresh.ok ? send() : refresh
 }
 
-function creationError(status: number) {
+function creationError(status: number, editOriginal: boolean) {
   if (status === 401 || status === 419) return 'Ta session a expiré. Reconnecte-toi pour continuer.'
+  if (editOriginal) {
+    if (status === 409) return 'La vidéo a changé. Rouvre la fiche avant de la modifier.'
+    if (status === 403 || status === 404) return 'Tu ne peux plus modifier cette vidéo.'
+    if (status === 422) return 'Vérifie le passage, le cadre et la couverture.'
+    return 'Impossible de lancer la modification. Réessaie dans un instant.'
+  }
   if (status === 403 || status === 404)
     return 'Cette vidéo n’est plus disponible pour créer un extrait.'
   if (status === 422) return 'Vérifie le titre, le passage, le cadre et la couverture.'
   return 'Impossible de lancer la création. Réessaie dans un instant.'
 }
 
+type Action =
+  | { type: 'remix'; title: string; opening: boolean; onOpenVideo: (videoId: string) => void }
+  | {
+      type: 'edit'
+      mediaVersion: string
+      onSaved: (signal: AbortSignal) => Promise<void>
+      onBusyChange: (busy: boolean) => void
+    }
+
 export default function VideoRemixEditor({
   videoId,
-  title: sourceTitle,
   player,
-  opening,
-  onOpenVideo,
+  action,
 }: {
   videoId: string
-  title: string
   player: RefObject<HTMLVideoElement | null>
-  opening: boolean
-  onOpenVideo: (videoId: string) => void
-  onClose: () => void
+  action: Action
 }) {
-  const playback = useRemixPlayer(player, videoId)
+  const editOriginal = action.type === 'edit'
+  const sourceTitle = editOriginal ? '' : action.title
+  const headingText = editOriginal ? 'Modifier la vidéo' : 'Créer un remix'
+  const playback = useRemixPlayer(player, videoId, editOriginal)
   const { media, bounds, mediaError, previewing } = playback
   const heading = useRef<HTMLHeadingElement>(null)
   const [invalidTime, setInvalidTime] = useState(false)
@@ -85,13 +104,38 @@ export default function VideoRemixEditor({
   const [title, setTitle] = useState(sourceTitle.trim() || 'Sans titre')
   const [submitting, setSubmitting] = useState(false)
   const [requestError, setRequestError] = useState('')
-  const [job, setJob] = useState<Remix | null>(null)
+  const [job, setJob] = useState<RenderJob | null>(null)
   const [pollError, setPollError] = useState(false)
   const submission = useRef<{ key: string; body: string } | null>(null)
   const submitController = useRef<AbortController | null>(null)
   const canPreview = !!media && !!crop && validCrop(crop) && !mediaError && !invalidTime
   const activeJob = job?.status === 'queued' || job?.status === 'processing'
   const pollingId = activeJob && !pollError ? job.id : null
+  const replacing = editOriginal && job?.status === 'ready'
+  const onSaved = editOriginal ? action.onSaved : undefined
+  const onBusyChange = editOriginal ? action.onBusyChange : undefined
+  const changed =
+    media &&
+    crop &&
+    (bounds.startMs > 0 ||
+      bounds.endMs !== media.duration ||
+      crop.width !== media.width ||
+      crop.height !== media.height ||
+      coverMs !== undefined)
+  const canSave = canPreview && (editOriginal ? changed : !!title.trim())
+
+  useEffect(() => {
+    onBusyChange?.(submitting || (!pollError && (activeJob || replacing)))
+  }, [onBusyChange, submitting, pollError, activeJob, replacing])
+
+  useEffect(() => {
+    if (!replacing || !onSaved || pollError) return
+    const controller = new AbortController()
+    void onSaved(controller.signal).catch(() => {
+      if (!controller.signal.aborted) setPollError(true)
+    })
+    return () => controller.abort()
+  }, [replacing, onSaved, pollError])
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
@@ -100,7 +144,10 @@ export default function VideoRemixEditor({
   }, [])
 
   useEffect(() => {
-    if (job) heading.current?.scrollIntoView({ block: 'start' })
+    if (job) {
+      heading.current?.focus({ preventScroll: true })
+      heading.current?.scrollIntoView({ block: 'start' })
+    }
   }, [job?.id])
 
   useEffect(() => {
@@ -111,7 +158,8 @@ export default function VideoRemixEditor({
 
     async function poll() {
       try {
-        const response = await fetch(`/api/v1/remixes/${pollingId}`, {
+        const resource = editOriginal ? 'video-edits' : 'remixes'
+        const response = await fetch(`/api/v1/${resource}/${pollingId}`, {
           signal: controller.signal,
           redirect: 'error',
           headers: { Accept: 'application/json' },
@@ -120,9 +168,9 @@ export default function VideoRemixEditor({
           setPollError(true)
           return
         }
-        if (!response.ok) throw new Error('Remix status unavailable')
+        if (!response.ok) throw new Error('Render status unavailable')
 
-        const update: Remix = await response.json()
+        const update: RenderJob = await response.json()
         if (controller.signal.aborted) return
         errors = 0
         setJob(update)
@@ -141,7 +189,7 @@ export default function VideoRemixEditor({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [pollingId])
+  }, [pollingId, editOriginal])
 
   function selectCover(time: number) {
     const ms = playback.frames.length
@@ -154,10 +202,20 @@ export default function VideoRemixEditor({
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!canPreview || !title.trim() || submitController.current || job) return
+    if (!canSave || submitController.current || job) return
 
     playback.pause()
-    const body = JSON.stringify({ ...bounds, title: title.trim(), crop, coverMs })
+    if (
+      editOriginal &&
+      !window.confirm('Remplacer la vidéo actuelle par ce montage ? Cette action est irréversible.')
+    )
+      return
+    const body = JSON.stringify({
+      ...bounds,
+      crop,
+      coverMs,
+      ...(editOriginal ? { mediaVersion: action.mediaVersion } : { title: title.trim() }),
+    })
     if (submission.current?.body !== body) submission.current = { key: crypto.randomUUID(), body }
 
     const controller = new AbortController()
@@ -165,15 +223,21 @@ export default function VideoRemixEditor({
     setSubmitting(true)
     setRequestError('')
     try {
-      const response = await submitRemix(videoId, body, submission.current.key, controller.signal)
+      const response = await submitRender(
+        videoId,
+        editOriginal,
+        body,
+        submission.current.key,
+        controller.signal
+      )
       if (response.status !== 202) {
-        setRequestError(creationError(response.status))
+        setRequestError(creationError(response.status, editOriginal))
         return
       }
-      const accepted: Remix = await response.json()
+      const accepted: RenderJob = await response.json()
       if (!controller.signal.aborted) setJob(accepted)
     } catch {
-      if (!controller.signal.aborted) setRequestError(creationError(0))
+      if (!controller.signal.aborted) setRequestError(creationError(0, editOriginal))
     } finally {
       submitController.current = null
       if (!controller.signal.aborted) setSubmitting(false)
@@ -192,7 +256,7 @@ export default function VideoRemixEditor({
   return (
     <form
       className="min-w-0 space-y-3 bg-white text-sm text-black"
-      aria-label="Créer un remix"
+      aria-label={headingText}
       onSubmit={create}
     >
       <h3
@@ -200,7 +264,7 @@ export default function VideoRemixEditor({
         tabIndex={-1}
         className="scroll-mt-3 text-xl font-black uppercase tracking-tight outline-none"
       >
-        Créer un remix
+        {headingText}
       </h3>
       {!job && (
         <fieldset disabled={submitting} className="min-w-0 space-y-3">
@@ -216,6 +280,7 @@ export default function VideoRemixEditor({
           ) : (
             <>
               <Timeline
+                editOriginal={editOriginal}
                 src={media.src}
                 duration={media.duration}
                 bounds={bounds}
@@ -299,54 +364,74 @@ export default function VideoRemixEditor({
               </section>
             </>
           )}
-          <div className="border-t-2 border-black pt-3">
-            <Input
-              label="Titre du remix"
-              value={title}
-              onChange={setTitle}
-              maxLength={255}
-              required
-              classNames={inputClasses}
-            />
-          </div>
-          <p className="text-center text-xs font-bold">Brouillon privé · Original conservé</p>
+          {editOriginal ? (
+            <p className="border-t-2 border-black pt-3 text-xs">
+              Tu remplaces la vidéo sur cette fiche. Son lien et ses remix restent inchangés.
+            </p>
+          ) : (
+            <>
+              <div className="border-t-2 border-black pt-3">
+                <Input
+                  label="Titre du remix"
+                  value={title}
+                  onChange={setTitle}
+                  maxLength={255}
+                  required
+                  classNames={inputClasses}
+                />
+              </div>
+              <p className="text-center text-xs font-bold">Brouillon privé · Original conservé</p>
+            </>
+          )}
           <Button
             type="submit"
-            disabled={!canPreview || !title.trim()}
+            disabled={!canSave}
             className={buttonClass + ' w-full bg-yellow-300 shadow-[3px_3px_0_black]'}
           >
-            {submitting ? 'Envoi…' : 'Enregistrer le brouillon'}
+            {submitting
+              ? 'Envoi…'
+              : editOriginal
+                ? 'Remplacer la vidéo'
+                : 'Enregistrer le brouillon'}
           </Button>
         </fieldset>
       )}
-      {activeJob && (
+      {(activeJob || replacing) && !pollError && (
         <p role="status">
-          {job.status === 'queued' ? 'Extrait en attente…' : 'Création de l’extrait…'}
+          {editOriginal
+            ? 'Mise à jour de la vidéo…'
+            : job?.status === 'queued'
+              ? 'Extrait en attente…'
+              : 'Création de l’extrait…'}
         </p>
       )}
       {pollError && (
         <div>
-          <p role="alert">Suivi de l’extrait interrompu.</p>
+          <p role="alert">
+            {replacing
+              ? 'Vidéo modifiée. Impossible de recharger la fiche.'
+              : 'Suivi du montage interrompu.'}
+          </p>
           <Button type="button" onClick={() => setPollError(false)} className={buttonClass}>
-            Reprendre le suivi
+            {replacing ? 'Recharger la fiche' : 'Reprendre le suivi'}
           </Button>
         </div>
       )}
-      {job?.status === 'ready' && job.videoId && (
+      {!editOriginal && job?.status === 'ready' && job.videoId && (
         <>
           <p role="status">Ton remix est prêt. Il reste privé jusqu’à sa publication.</p>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              disabled={opening}
-              onClick={() => job.videoId && onOpenVideo(job.videoId)}
+              disabled={action.opening}
+              onClick={() => job.videoId && action.onOpenVideo(job.videoId)}
               className={`${buttonClass} bg-yellow-300`}
             >
               Ouvrir le brouillon
             </Button>
             <Button
               type="button"
-              disabled={opening || submitting}
+              disabled={action.opening || submitting}
               onClick={() => {
                 setSubmitting(true)
                 router.post(
@@ -371,7 +456,10 @@ export default function VideoRemixEditor({
       {job?.status === 'failed' && (
         <>
           <p role="alert">
-            {job.error || 'La création a échoué. Tu peux modifier l’extrait et réessayer.'}
+            {job.error ||
+              (editOriginal
+                ? 'La vidéo n’a pas été modifiée. Vérifie les réglages et réessaie.'
+                : 'La création a échoué. Tu peux modifier l’extrait et réessayer.')}
           </p>
           <Button type="button" onClick={editAnother} className={buttonClass}>
             Modifier les réglages

@@ -90,7 +90,8 @@
   padding-block: 16px;
 }
 
-.viewer-layout[data-panel='remix'] .viewer-rail {
+.viewer-layout[data-panel='remix'] .viewer-rail,
+.viewer-layout[data-panel='edit-video'] .viewer-rail {
   height: 55dvh;
 }
 .viewer-rail :is(form, fieldset) {

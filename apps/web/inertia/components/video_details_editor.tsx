@@ -12,6 +12,8 @@ export interface VideoDetails {
   saved: boolean
   canEdit: boolean
   canDelete: boolean
+  canEditVideo: boolean
+  mediaVersion: string
   canCreateCategory: boolean
   persons: { id: string; name: string; socialMediaHandle: string | null; platform: string | null }[]
   categories: Category[]
@@ -47,10 +49,12 @@ export default function VideoDetailsEditor<T extends VideoDetails>({
   details,
   onSave,
   onCancel,
+  onEditVideo,
 }: {
   details: T
   onSave: (updated: T) => void
   onCancel: () => void
+  onEditVideo?: () => void
 }) {
   const [title, setTitle] = useState(details.title)
   const [region, setRegion] = useState(details.region ?? '')
@@ -120,6 +124,11 @@ export default function VideoDetailsEditor<T extends VideoDetails>({
       aria-label="Modifier la fiche"
     >
       <fieldset disabled={saving} className="space-y-4">
+        {details.canEditVideo && onEditVideo && (
+          <Button type="button" className="viewer-action w-full" onClick={onEditVideo}>
+            Modifier la vidéo
+          </Button>
+        )}
         <Input
           label="Titre"
           value={title}

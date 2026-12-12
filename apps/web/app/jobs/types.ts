@@ -36,6 +36,7 @@ export type JobData =
   | VideoProcessingJobData
   | DeadLetterJobData
   | RemixJobData
+  | { editId: string }
 
 export interface JobResult {
   success: boolean

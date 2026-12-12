@@ -33,7 +33,9 @@ async function target(data: TranscriptionJobData, client?: TransactionClientCont
     .where({ videoId: video.id, isCurrent: true })
     .first()
   if (current && current.status !== TranscriptionStatus.FAILED) return null
-  return { video, remix, current }
+  // An in-place cut has its own timeline. Never borrow the parent's timestamps.
+  const edited = video.filePath.startsWith('videos/edits/')
+  return { video, remix: edited ? null : remix, current, edited }
 }
 
 async function transcribe(video: Video, remix: VideoRemix | null, language: string) {
@@ -107,16 +109,19 @@ async function store(data: TranscriptionJobData, result: TranscriptionResult | n
       { client }
     )
 
-    return { webUpload: !remix && !video.skipAutoTranscription && !video.remixedFromVideoId }
+    return {
+      webUpload:
+        !state.edited && !remix && !video.skipAutoTranscription && !video.remixedFromVideoId,
+    }
   })
 }
 
 // Keep the web form's existing policy separate from the revision transaction.
 // Both the caller and the conditional update exclude private imports and remixes.
-async function publishWebUpload(videoId: string) {
+async function publishWebUpload(videoId: string, filePath: string) {
   try {
     await Video.query()
-      .where('id', videoId)
+      .where({ id: videoId, filePath })
       .whereNotNull('user_id')
       .whereNull('remixed_from_video_id')
       .where('skip_auto_transcription', false)
@@ -157,7 +162,7 @@ export async function processTranscriptionJob(job: Job<TranscriptionJobData>): P
   if (!stored) return { success: true, data: { skipped: true } }
   // Remix search uses the current SQL revision. Keep private speech out of Redis.
   if (stored.webUpload && result.text.trim()) {
-    await publishWebUpload(videoId)
+    await publishWebUpload(videoId, filePath)
     try {
       await enqueueVideoJob(
         'embedding',

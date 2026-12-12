@@ -82,8 +82,8 @@ class Session {
     })
   }
 
-  status(id: string) {
-    return this.request('/api/v1/remixes/' + id)
+  status(id: string, resource: 'remixes' | 'video-edits' = 'remixes') {
+    return this.request('/api/v1/' + resource + '/' + id)
   }
 }
 
@@ -158,9 +158,14 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
   let worker: ChildProcess
   let workerLog = ''
 
-  async function waitFor(id: string, target: Remix['status'], session = memberSession) {
+  async function waitFor(
+    id: string,
+    target: Remix['status'],
+    session = memberSession,
+    resource: 'remixes' | 'video-edits' = 'remixes'
+  ) {
     for (let i = 0; i < 120; i++) {
-      const response = await session.status(id)
+      const response = await session.status(id, resource)
       if (!response.ok) throw new Error('Remix status HTTP ' + response.status)
       const state = (await response.json()) as Remix
       if (state.status === target) return state
@@ -724,6 +729,235 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     const thumbnail = await videoDisk(true).getBytes(clip.thumbnailPath!)
     assert.deepEqual(colors(Buffer.from(thumbnail)), ['red'])
   }).timeout(30_000)
+
+  const square = {
+    format: '1:1',
+    sourceWidth: 160,
+    sourceHeight: 120,
+    x: 40,
+    y: 20,
+    width: 80,
+    height: 80,
+  }
+
+  async function editFixture() {
+    const owner = await User.create({ email: randomUUID() + '@example.invalid', password })
+    const author = new Session()
+    await author.login(owner)
+    const filePath = 'test-fixtures/' + randomUUID() + '.mp4'
+    await videoDisk(false).put(filePath, originalBytes, { contentType: 'video/mp4' })
+    const video = await Video.create({
+      userId: owner.id,
+      title: 'Source à recadrer',
+      thumbnailPath: null,
+      filePath,
+      isPublished: true,
+      uploadDate: DateTime.now(),
+      durationSeconds: 4,
+      likeCount: 7,
+      viewCount: 42,
+      skipAutoTranscription: false,
+    })
+    await completeVideoMedia(video, { thumbnail: true, duration: false })
+    await video.refresh()
+    const url = '/api/v1/videos/' + video.id
+    const details = async (session: Session) => {
+      const response = await session.request(url + '/details')
+      if (!response.ok) throw new Error('Edit details HTTP ' + response.status)
+      return (await response.json()) as { canEditVideo: boolean; mediaVersion: string }
+    }
+    return { author, video, url, details }
+  }
+
+  test('replaces the original media and cover once without creating a remix', async ({
+    assert,
+  }) => {
+    const { author, video, url, details } = await editFixture()
+    const excluded = 'Goyave hors champ.'
+    const retained = 'Mangue retenue.'
+    const revision = await VideoTranscription.create({
+      videoId: video.id,
+      revisionNumber: 1,
+      status: TranscriptionStatus.IMPORTED,
+      transcriptionText: excluded + ' ' + retained,
+      language: 'fr',
+      segmentsJson: JSON.stringify([
+        { start: 0.1, end: 1, text: excluded },
+        { start: 1.3, end: 3.3, text: retained },
+      ]),
+      isCurrent: true,
+      generatedAt: DateTime.now(),
+    })
+    const found = async (q: string) => {
+      const match = await memberSession.request('/api/v1/search?' + new URLSearchParams({ q }))
+      assert.equal(match.status, 200)
+      const { data } = (await match.json()) as { data: { id: string }[] }
+      return data.some((entry) => entry.id === video.id)
+    }
+    assert.isTrue(await found('Goyave'))
+    const original = await details(author)
+    assert.isTrue(original.canEditVideo)
+    assert.isString(original.mediaVersion)
+    const inventory = async () => ({
+      videos: await db.from('videos').select('id').orderBy('id'),
+      remixes: await db.from('video_remixes').select('id').orderBy('id'),
+    })
+    const childResponse = await memberSession.submit(video, {
+      title: 'Version antérieure',
+      startMs: 0,
+      endMs: 1000,
+    })
+    assert.equal(childResponse.status, 202)
+    const childJob = (await childResponse.json()) as Remix
+    const child = await waitFor(childJob.id, 'ready')
+    const childMedia = async () => {
+      const response = await memberSession.request('/api/v1/videos/' + child.videoId + '/media')
+      assert.equal(response.status, 200)
+      return Buffer.from(await response.arrayBuffer())
+    }
+    const before = await childMedia()
+    const initial = await inventory()
+    const payload = {
+      mediaVersion: original.mediaVersion,
+      startMs: 1200,
+      endMs: 3600,
+      coverMs: 1500,
+      crop: square,
+    }
+    const key = randomUUID()
+    const submit = (session: Session, token = key) =>
+      session.request(url + '/edits', { method: 'POST', payload, key: token })
+    const ordinary = await details(memberSession)
+    assert.isFalse(ordinary.canEditVideo)
+    const forbidden = await submit(memberSession)
+    assert.equal(forbidden.status, 403)
+    const csrf = await author.request(url + '/edits', {
+      method: 'POST',
+      payload,
+      key,
+      skipCsrf: true,
+    })
+    assert.include([302, 419], csrf.status)
+    const accepted = await submit(author)
+    assert.equal(accepted.status, 202, await accepted.clone().text())
+    const { id } = (await accepted.json()) as Remix
+    const denied = await memberSession.status(id, 'video-edits')
+    assert.equal(denied.status, 404)
+    const ready = await waitFor(id, 'ready', author, 'video-edits')
+    assert.equal(ready.videoId, video.id)
+    const replay = await submit(author)
+    assert.equal(replay.status, 202)
+    assert.deepEqual(await replay.json(), ready)
+    const stale = await submit(author, randomUUID())
+    assert.equal(stale.status, 409)
+    const current = await details(author)
+    assert.notEqual(current.mediaVersion, original.mediaVersion)
+    assert.deepEqual(await inventory(), initial)
+    const descendant = await Video.findOrFail(child.videoId!)
+    assert.equal(descendant.remixedFromVideoId, video.id)
+    assert.isTrue(before.equals(await childMedia()))
+    const transcription = await memberSession.request(url + '/transcription')
+    assert.equal(transcription.status, 200)
+    const { data } = (await transcription.json()) as { data: { text: string; segments: unknown[] } }
+    assert.equal(data.text, retained)
+    assert.deepEqual(data.segments, [{ start: 0.1, end: 2.1, text: retained }])
+    await revision.refresh()
+    assert.isFalse(revision.isCurrent)
+    assert.equal(revision.transcriptionText, excluded + ' ' + retained)
+    assert.isFalse(await found('Goyave'))
+    assert.isTrue(await found('Mangue'))
+    const saved = await Video.findOrFail(video.id)
+    assert.notEqual(saved.filePath, video.filePath)
+    assert.notEqual(saved.thumbnailPath, video.thumbnailPath)
+    assert.equal(saved.userId, video.userId)
+    assert.equal(saved.title, video.title)
+    assert.isNull(saved.remixedFromVideoId)
+    assert.isTrue(saved.isPublished)
+    assert.equal(saved.likeCount, 7)
+    assert.equal(saved.viewCount, 42)
+    const media = await memberSession.request(url + '/media')
+    assert.equal(media.status, 200)
+    const bytes = Buffer.from(await media.arrayBuffer())
+    const { streams } = await inspectStreams(bytes, join(fixtureDir, id + '.mp4'))
+    const stream = streams.find((s) => s.codec_type === 'video')!
+    assert.deepEqual([stream.width, stream.height], [80, 80])
+    assert.closeTo(Number(stream.duration), 2.4, 0.05)
+    assert.closeTo(colors(bytes).indexOf('blue'), 20, 1)
+    // The chosen frame is red; the midpoint of the new clip is blue.
+    const cover = await memberSession.request(url + '/thumbnail')
+    assert.equal(cover.status, 200)
+    assert.deepEqual(colors(Buffer.from(await cover.arrayBuffer())), ['red'])
+  }).timeout(60_000)
+
+  test('keeps the corrected revision for a full-length recrop', async ({ assert }) => {
+    const { author, video, url, details } = await editFixture()
+    const corrected = await VideoTranscription.create({
+      videoId: video.id,
+      revisionNumber: 1,
+      status: TranscriptionStatus.COMMUNITY_CORRECTED,
+      transcriptionText: 'Mi sa man di’w !',
+      correctedByUserId: video.userId,
+      language: 'fr',
+      isCurrent: true,
+      generatedAt: DateTime.now(),
+      correctedAt: DateTime.now(),
+    })
+    const { mediaVersion } = await details(author)
+    const accepted = await author.request(url + '/edits', {
+      method: 'POST',
+      key: randomUUID(),
+      payload: { mediaVersion, startMs: 0, endMs: 4000, crop: square },
+    })
+    assert.equal(accepted.status, 202, await accepted.clone().text())
+    const { id } = (await accepted.json()) as Remix
+    await waitFor(id, 'ready', author, 'video-edits')
+    const result = await details(author)
+    assert.notEqual(result.mediaVersion, mediaVersion)
+    const current = await VideoTranscription.query()
+      .where({ videoId: video.id, isCurrent: true })
+      .firstOrFail()
+    assert.equal(current.id, corrected.id)
+    assert.equal(current.transcriptionText, corrected.transcriptionText)
+    assert.equal(current.correctedByUserId, corrected.correctedByUserId)
+    assert.equal(current.status, TranscriptionStatus.COMMUNITY_CORRECTED)
+  }).timeout(60_000)
+
+  test('allows admin edits only on published videos and retains media on render failure', async ({
+    assert,
+  }) => {
+    const admin = new Session()
+    await admin.login(
+      await User.create({ email: randomUUID() + '@example.invalid', password, isAdmin: true })
+    )
+    const { author, video, url, details } = await editFixture()
+    const original = await details(admin)
+    assert.isTrue(original.canEditVideo)
+    const payload = {
+      mediaVersion: original.mediaVersion,
+      startMs: 0,
+      endMs: 1000,
+      // Valid square but incorrect source dimensions, detectable only by the worker.
+      crop: { ...square, sourceWidth: 320, sourceHeight: 240 },
+    }
+    const submit = (path: string) =>
+      admin.request(path + '/edits', { method: 'POST', key: randomUUID(), payload })
+    const hidden = await submit('/api/v1/videos/' + privateSource.id)
+    assert.equal(hidden.status, 404)
+    const accepted = await submit(url)
+    assert.equal(accepted.status, 202, await accepted.clone().text())
+    const { id } = (await accepted.json()) as Remix
+    const failed = await waitFor(id, 'failed', admin, 'video-edits')
+    assert.isString(failed.error)
+    assert.isNotEmpty(failed.error)
+    assert.deepEqual(await details(admin), original)
+    const saved = await Video.findOrFail(video.id)
+    assert.equal(saved.filePath, video.filePath)
+    assert.equal(saved.thumbnailPath, video.thumbnailPath)
+    const media = await author.request(url + '/media')
+    assert.isTrue(originalBytes.equals(Buffer.from(await media.arrayBuffer())))
+    const cover = await author.request(url + '/thumbnail')
+    assert.equal(cover.status, 200)
+  }).timeout(60_000)
 
   test('seeds the same private cropped example once', async ({ assert }) => {
     await new MemePreviewSeeder(db.connection()).run()
