@@ -7,7 +7,7 @@ import Video from '#models/video'
 import VideoRemix from '#models/video_remix'
 import QueueService from '#services/queue_service'
 import { dispatchVideoProcessing } from '#services/video_processing_queue'
-import { canViewVideo } from '#services/video_access'
+import { canViewVideo, mediaVersion } from '#services/video_access'
 import type { Crop } from '../../shared/remix_crop.js'
 
 export { MIN_REMIX_DURATION_MS, MAX_REMIX_DURATION_MS } from '../../shared/remix_timeline.js'
@@ -63,13 +63,14 @@ export async function reserveRemix(
 
       await client.rawQuery(
         `insert into video_remixes
-          (id, requester_id, source_video_id, idempotency_key, fingerprint, title, start_ms, end_ms, crop, cover_ms, created_at, updated_at)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())
+          (id, requester_id, source_video_id, source_version, idempotency_key, fingerprint, title, start_ms, end_ms, crop, cover_ms, created_at, updated_at)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())
         on conflict (requester_id, idempotency_key) do nothing`,
         [
           randomUUID(),
           requesterId,
           source.id,
+          mediaVersion(source),
           key,
           fingerprint,
           title,
@@ -110,7 +111,9 @@ export function getRemixSource(remix: VideoRemix, client?: TransactionClientCont
   const query = Video.query({ client }).where('id', remix.sourceVideoId)
   if (client) query.forShare()
   return query.first().then((source) => {
-    return source && canViewVideo(source, remix.requesterId) ? source : null
+    if (!source || !canViewVideo(source, remix.requesterId)) return null
+    if (remix.sourceVersion && mediaVersion(source) !== remix.sourceVersion) return null
+    return source
   })
 }
 

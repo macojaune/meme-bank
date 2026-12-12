@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '~/components/motion/button/base'
 import { Input } from '~/components/motion/input'
-import CategoryPicker, { type Category } from './category_picker'
+import CategoryPicker, { categorySelection, type Category } from './category_picker'
 import PersonTagInput from './person_tag_input'
 import { VIDEO_TERRITORIES } from '../../shared/video_territories'
 
@@ -12,6 +12,8 @@ export interface VideoDetails {
   saved: boolean
   canEdit: boolean
   canDelete: boolean
+  canEditVideo: boolean
+  mediaVersion: string
   canCreateCategory: boolean
   persons: { id: string; name: string; socialMediaHandle: string | null; platform: string | null }[]
   categories: Category[]
@@ -34,7 +36,7 @@ async function saveError(response: Response) {
       title: 'Le titre doit faire au plus 255 caractères.',
       region: 'Choisis un territoire dans la liste.',
       categoryIds: 'Vérifie les catégories de la fiche.',
-      newCategory: 'Le nom de la catégorie doit faire entre 2 et 60 caractères.',
+      newCategories: 'Le nom de la catégorie doit faire entre 2 et 60 caractères.',
       personIds: 'Vérifie les personnes déjà associées.',
       newPeople: 'Le nom d’une personne doit faire entre 2 et 100 caractères.',
     }
@@ -47,16 +49,17 @@ export default function VideoDetailsEditor<T extends VideoDetails>({
   details,
   onSave,
   onCancel,
+  onEditVideo,
 }: {
   details: T
   onSave: (updated: T) => void
   onCancel: () => void
+  onEditVideo?: () => void
 }) {
   const [title, setTitle] = useState(details.title)
   const [region, setRegion] = useState(details.region ?? '')
   const [persons, setPersons] = useState(details.persons)
-  const [categoryIds, setCategoryIds] = useState(() => details.categories.map(({ id }) => id))
-  const [newCategory, setNewCategory] = useState('')
+  const [categories, setCategories] = useState(() => details.categories.map(({ id }) => id))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const categoryOptions = [
@@ -79,8 +82,7 @@ export default function VideoDetailsEditor<T extends VideoDetails>({
         region: region === (details.region ?? '') ? undefined : region || null,
         personIds: persons.filter(({ id }) => !id.startsWith('temp-')).map(({ id }) => id),
         newPeople: persons.filter(({ id }) => id.startsWith('temp-')).map(({ name }) => name),
-        categoryIds,
-        newCategory: newCategory || undefined,
+        ...categorySelection(categories),
       })
       const send = () => {
         const csrf = document.cookie.split('; ').find((cookie) => cookie.startsWith('XSRF-TOKEN='))
@@ -122,6 +124,11 @@ export default function VideoDetailsEditor<T extends VideoDetails>({
       aria-label="Modifier la fiche"
     >
       <fieldset disabled={saving} className="space-y-4">
+        {details.canEditVideo && onEditVideo && (
+          <Button type="button" className="viewer-action w-full" onClick={onEditVideo}>
+            Modifier la vidéo
+          </Button>
+        )}
         <Input
           label="Titre"
           value={title}
@@ -160,14 +167,10 @@ export default function VideoDetailsEditor<T extends VideoDetails>({
         </div>
         <CategoryPicker
           options={categoryOptions}
-          ids={categoryIds}
-          newName={newCategory}
+          values={categories}
           canCreate={details.canCreateCategory}
           disabled={saving}
-          onChange={(ids, name) => {
-            setCategoryIds(ids)
-            setNewCategory(name)
-          }}
+          onChange={setCategories}
         />
         {error && (
           <p role="alert" className="font-bold text-red-700">

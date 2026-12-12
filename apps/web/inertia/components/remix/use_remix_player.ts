@@ -9,7 +9,11 @@ import {
 
 type Media = { src: string; width: number; height: number; duration: number }
 
-export function useRemixPlayer(player: RefObject<HTMLVideoElement | null>, videoId: string) {
+export function useRemixPlayer(
+  player: RefObject<HTMLVideoElement | null>,
+  videoId: string,
+  editOriginal: boolean
+) {
   const [media, setMedia] = useState<Media | null>(null)
   const [mediaError, setMediaError] = useState('')
   const [playError, setPlayError] = useState('')
@@ -76,7 +80,9 @@ export function useRemixPlayer(player: RefObject<HTMLVideoElement | null>, video
       })
       if (initialized) return
       initialized = true
-      const selection = initialBounds(currentTime * 1000, duration)
+      const selection = editOriginal
+        ? { startMs: 0, endMs: duration }
+        : initialBounds(currentTime * 1000, duration)
       setBounds(selection)
       setPosition(selection.startMs)
       video.currentTime = selection.startMs / 1000
@@ -168,7 +174,7 @@ export function useRemixPlayer(player: RefObject<HTMLVideoElement | null>, video
       video.playbackRate = playbackRate
       if (video.readyState >= HTMLMediaElement.HAVE_METADATA) video.currentTime = currentTime
     }
-  }, [player])
+  }, [player, editOriginal])
 
   function pause() {
     preview.current = null

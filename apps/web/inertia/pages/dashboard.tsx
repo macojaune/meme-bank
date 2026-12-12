@@ -26,6 +26,7 @@ export default function Dashboard({ auth, stats, videos, likedVideos }: Dashboar
       ? requested
       : 'videos'
   const [selection, setSelection] = useState<string | null>(null)
+  const [covers, setCovers] = useState<Record<string, string | null>>({})
   const sections = {
     videos: { items: videos, empty: 'Tu n’as pas encore ajouté de vidéo.' },
     remixes: { items: videos.filter((v) => v.isRemix), empty: 'Tu n’as pas encore créé de remix.' },
@@ -53,7 +54,9 @@ export default function Dashboard({ auth, stats, videos, likedVideos }: Dashboar
                 {activeVideos.map((video) => (
                   <VideoCard
                     key={video.id}
-                    video={video}
+                    video={
+                      video.id in covers ? { ...video, thumbnailPath: covers[video.id] } : video
+                    }
                     onVideoClick={() => setSelection(video.id)}
                     onPublish={
                       video.userId === auth.user.id
@@ -113,7 +116,10 @@ export default function Dashboard({ auth, stats, videos, likedVideos }: Dashboar
         userId={auth.user.id}
         onClose={() => setSelection(null)}
         onDelete={deleteVideo}
-        onDetailsChange={() => router.reload({ only: ['videos', 'likedVideos'] })}
+        onDetailsChange={({ id }, media) => {
+          if (media) setCovers((current) => ({ ...current, [id]: media.thumbnailPath }))
+          router.reload({ only: ['videos', 'likedVideos'] })
+        }}
         onRemixOpen={() => router.reload({ only: ['videos', 'stats'] })}
       />
       <PointsToast userId={auth.user.id} />

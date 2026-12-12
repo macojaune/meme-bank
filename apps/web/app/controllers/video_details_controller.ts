@@ -9,7 +9,7 @@ import Video from '#models/video'
 import type User from '#models/user'
 import env from '#start/env'
 import { VIDEO_TERRITORY_IDS } from '../../shared/video_territories.js'
-import { canManageVideo, canViewVideo } from '#services/video_access'
+import { canManageVideo, canViewVideo, mediaVersion } from '#services/video_access'
 import { videoLineage } from '#services/video_lineage'
 import { videoAssetUrl } from '#utils/url_helper'
 
@@ -20,6 +20,11 @@ const detailsValidator = vine.compile(
     personIds: vine.array(vine.string().uuid()).maxLength(20),
     newPeople: vine.array(vine.string().trim().minLength(2).maxLength(100)).maxLength(20),
     categoryIds: vine.array(vine.string().uuid()).maxLength(20),
+    newCategories: vine
+      .array(vine.string().trim().minLength(2).maxLength(60))
+      .maxLength(20)
+      .optional(),
+    // Older tabs still submit a single category.
     newCategory: vine.string().trim().minLength(2).maxLength(60).optional(),
   })
 )
@@ -100,6 +105,8 @@ async function details(video: Video, user: User) {
     title: video.title,
     region: video.region,
     ...access,
+    canEditVideo: access.canDelete,
+    mediaVersion: mediaVersion(video),
     persons: video.persons.map(({ id, name, socialMediaHandle, platform }) => ({
       id,
       name,
@@ -131,27 +138,25 @@ export default class VideoDetailsController {
       const access = permissions(video, user)
       if (!access.canEdit) return response.forbidden()
       const data = await request.validateUsing(detailsValidator)
+      const names = data.newCategories ?? []
+      if (data.newCategory) names.push(data.newCategory)
+      if (names.length && !access.canCreateCategory) return response.forbidden()
       if (
         data.title?.includes('\0') ||
-        data.newCategory?.includes('\0') ||
+        names.some((name) => name.includes('\0')) ||
         data.newPeople.some((name) => name.includes('\0'))
       ) {
         return response.unprocessableEntity({
           message: 'Certaines valeurs contiennent un caractère invalide.',
         })
       }
-      if (data.newCategory && !access.canCreateCategory) return response.forbidden()
-
       const people = new Set(data.personIds)
       const categories = new Set(data.categoryIds)
-      if (
-        people.size + data.newPeople.length > 20 ||
-        categories.size + Number(!!data.newCategory) > 20
-      ) {
-        return response.unprocessableEntity({
+      const tooMany = () =>
+        response.unprocessableEntity({
           message: 'Sélectionne au plus 20 personnes et 20 catégories.',
         })
-      }
+      if (people.size + data.newPeople.length > 20) return tooMany()
       const existingPeople = await Person.query({ client: trx }).whereIn('id', [...people])
       await video.load('categories')
       const currentCategories = new Set(video.categories.map((category) => category.id))
@@ -170,9 +175,14 @@ export default class VideoDetailsController {
         })
       }
 
-      if (data.newCategory) {
-        const name = data.newCategory.normalize('NFC')
+      // Lock in a consistent order, then validate the entire batch before writing.
+      const categoriesByName = new Map<string, string>()
+      for (const value of names) {
+        const name = value.normalize('NFC')
         const key = name.toLowerCase()
+        if (!categoriesByName.has(key)) categoriesByName.set(key, name)
+      }
+      for (const key of [...categoriesByName.keys()].sort()) {
         await trx.rawQuery('select pg_advisory_xact_lock(hashtextextended(?, 0))', [
           'memebank-category:' + key,
         ])
@@ -180,20 +190,24 @@ export default class VideoDetailsController {
           .whereRaw('lower(name) = ?', [key])
           .orderBy('id')
           .first()
-        if (existing && !existing.isActive) {
+        if (!existing) continue
+        if (!existing.isActive) {
           return response.unprocessableEntity({ message: 'Cette catégorie est désactivée.' })
         }
-        const category =
-          existing ??
-          (await Category.create(
-            {
-              name,
-              slug: 'categorie-' + createHash('sha256').update(key).digest('hex'),
-              isActive: true,
-              displayOrder: 0,
-            },
-            { client: trx }
-          ))
+        categories.add(existing.id)
+        categoriesByName.delete(key)
+      }
+      if (categories.size + categoriesByName.size > 20) return tooMany()
+      for (const [key, name] of categoriesByName) {
+        const category = await Category.create(
+          {
+            name,
+            slug: 'categorie-' + createHash('sha256').update(key).digest('hex'),
+            isActive: true,
+            displayOrder: 0,
+          },
+          { client: trx }
+        )
         categories.add(category.id)
       }
 

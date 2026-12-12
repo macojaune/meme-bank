@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
+  clamp,
   clipError,
+  MAX_REMIX_DURATION_MS,
   moveHandle,
   nextBoundary,
   MIN_REMIX_DURATION_MS,
@@ -82,6 +84,7 @@ type Props = {
   onInvalid: (invalid: boolean) => void
   onSeek: (position: number) => void
   segments: Segment[]
+  editOriginal: boolean
 }
 
 const names = { startMs: 'Début', endMs: 'Fin' }
@@ -97,6 +100,7 @@ export default function Timeline({
   onSeek,
   position,
   segments,
+  editOriginal,
 }: Props) {
   const { startMs, endMs } = bounds
   const strip = useRef<HTMLDivElement>(null)
@@ -113,19 +117,35 @@ export default function Timeline({
     }))
     .filter((item) => !clipError(item, duration))
 
-  const error =
-    draft &&
-    clipError(
-      { ...bounds, [draft.edge]: draft.value ? Math.round(Number(draft.value) * 1000) : NaN },
-      duration
-    )
+  const longOriginal = editOriginal && duration > MAX_REMIX_DURATION_MS
+  const validate = (selection: Bounds) =>
+    longOriginal && selection.startMs === 0 && selection.endMs === duration
+      ? ''
+      : clipError(selection, duration)
+  const error = validate(
+    draft
+      ? {
+          ...bounds,
+          [draft.edge]: draft.value ? Math.round(Number(draft.value) * 1000) : Number.NaN,
+        }
+      : bounds
+  )
   useEffect(() => {
     onInvalid(!!error)
   }, [error, onInvalid])
 
   function adjust(edge: keyof Bounds, value: number, initial = bounds) {
     setDraft(null)
-    onChange(moveHandle(initial, edge, value, duration), edge)
+    // A long original can be kept whole. Never shorten the opposite end implicitly.
+    if (longOriginal) {
+      const ms =
+        edge === 'startMs'
+          ? clamp(value, 0, initial.endMs - MIN_REMIX_DURATION_MS)
+          : clamp(value, initial.startMs + MIN_REMIX_DURATION_MS, duration)
+      onChange({ ...initial, [edge]: ms }, edge)
+    } else {
+      onChange(moveHandle(initial, edge, value, duration), edge)
+    }
   }
 
   function step(edge: keyof Bounds, direction: number) {
@@ -141,7 +161,7 @@ export default function Timeline({
     adjust(started.edge, started.initial[started.edge] + delta, started.initial)
   }
 
-  function key(event: KeyboardEvent, edge: keyof Bounds) {
+  function handleKey(event: KeyboardEvent, edge: keyof Bounds) {
     const { key } = event
     if (key === 'ArrowLeft' || key === 'ArrowDown') step(edge, -1)
     else if (key === 'ArrowRight' || key === 'ArrowUp') step(edge, 1)
@@ -160,10 +180,25 @@ export default function Timeline({
     >
       <div className="flex items-center justify-between">
         <h4 className="font-black">Découper</h4>
+        {editOriginal && (draft || startMs !== 0 || endMs !== duration) && (
+          <button
+            type="button"
+            className="py-1 text-xs font-bold underline underline-offset-2"
+            onClick={() => {
+              setDraft(null)
+              onChange({ startMs: 0, endMs: duration }, 'startMs')
+            }}
+          >
+            Tout garder
+          </button>
+        )}
         <output className="bg-[#95edf1] text-[#131313] px-2 py-1 text-xs font-black">
           {timeLabel(endMs - startMs)}
         </output>
       </div>
+      {longOriginal && (
+        <p className="text-xs">Garde la vidéo entière ou choisis un passage de 60 s maximum.</p>
+      )}
       <div ref={strip} className="relative mx-6 h-16 select-none">
         <Filmstrip src={src} duration={duration} />
         <div className="absolute inset-0 overflow-hidden">
@@ -211,7 +246,7 @@ export default function Timeline({
             onLostPointerCapture={() => {
               drag.current = null
             }}
-            onKeyDown={(e) => key(e, edge)}
+            onKeyDown={(e) => handleKey(e, edge)}
           >
             <span className="grid h-full w-4 place-items-center border border-black bg-yellow-300">
               <span className="h-5 w-0.5 bg-black" />
@@ -255,7 +290,14 @@ export default function Timeline({
                   setDraft({ edge, value })
                   const ms = Math.round(Number(value) * 1000)
                   const selection = { ...bounds, [edge]: ms }
-                  if (value && !clipError(selection, duration)) onChange(selection, edge)
+                  // Retain a valid first endpoint while the user types the other one.
+                  const adjustingLongClip =
+                    longOriginal &&
+                    selection.startMs >= 0 &&
+                    selection.endMs <= duration &&
+                    selection.endMs - selection.startMs > MAX_REMIX_DURATION_MS
+                  if (value && (adjustingLongClip || !validate(selection)))
+                    onChange(selection, edge)
                 }}
                 onBlur={() => {
                   if (!error) setDraft(null)
