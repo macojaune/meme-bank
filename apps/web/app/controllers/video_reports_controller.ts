@@ -51,7 +51,7 @@ export default class VideoReportsController {
   }
 
   async index({ auth, request, response, inertia }: HttpContext) {
-    if (!auth.user!.canReviewReports) return response.forbidden()
+    if (!auth.user!.canModerate) return response.forbidden()
     const page = Number(request.input('page', 1))
     if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return response.badRequest()
     const status = request.input('state', 'pending')
@@ -85,7 +85,7 @@ export default class VideoReportsController {
     })
   }
   async review({ auth, params, request, response }: HttpContext) {
-    if (!auth.user!.canReviewReports) return response.forbidden()
+    if (!auth.user!.canModerate) return response.forbidden()
     const { status } = await request.validateUsing(reviewInput)
     await db.transaction(async (client) => {
       const report = await Report.query({ client }).where('id', params.id).forUpdate().firstOrFail()

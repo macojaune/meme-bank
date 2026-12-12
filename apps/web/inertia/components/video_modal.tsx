@@ -654,7 +654,7 @@ function VideoViewer({
                       opening={opening}
                       onOpen={onOpen}
                       onEdit={() => show('edit')}
-                      onDelete={owner ? onDelete : undefined}
+                      onDelete={details.canDelete ? onDelete : undefined}
                       onPersonClick={
                         onPersonClick
                           ? (person) => {

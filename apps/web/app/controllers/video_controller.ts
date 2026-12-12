@@ -6,7 +6,7 @@ import { notifyMember } from '#services/member_notification'
 import db from '@adonisjs/lucid/services/db'
 import { homePreview } from '#services/home_preview'
 import { videoAssetBytes, openVideoAsset, videoDisk } from '#services/video_storage'
-import { canViewVideo } from '#services/video_access'
+import { canManageVideo, canViewVideo } from '#services/video_access'
 import logger from '@adonisjs/core/services/logger'
 import emitter from '@adonisjs/core/services/emitter'
 import { validatedVideo, persistWebUpload, dispatchWebVideoUpload } from '#services/video_upload'
@@ -112,47 +112,21 @@ export default class VideoUploadController {
   /**
    * Delete a video
    */
-  async delete({ params, response, auth, request }: HttpContext) {
-    logger.info(`[Delete] DELETE request received for video ID: ${params.id}`)
-    logger.info(`[Delete] Auth user: ${auth.user?.id || 'not authenticated'}`)
-    logger.info(`[Delete] Request URL: ${request.url()}`)
+  async delete({ params, response, auth }: HttpContext) {
+    const user = auth.user!
+    return db.transaction(async (client) => {
+      const video = await Video.query({ client }).where('id', params.id).forUpdate().first()
+      if (!video || !canViewVideo(video, user.id)) return response.notFound()
+      if (!canManageVideo(video, user)) return response.forbidden()
 
-    try {
-      logger.info(`[Delete] Starting deletion for video ${params.id}`)
-      const video = await Video.findOrFail(params.id)
-      logger.info(`[Delete] Found video ${video.id}, userId: ${video.userId}`)
-
-      // Check if user owns the video or is admin
-      if (video.userId !== auth.user!.id) {
-        return response.forbidden({
-          error: 'You do not have permission to delete this video',
-        })
-      }
-
-      // Delete file from storage
-      const driveService = videoDisk(video.skipAutoTranscription)
-      logger.info(`[Delete] Deleting video file: ${video.filePath}`)
-      await driveService.delete(video.filePath)
-
-      if (video.thumbnailPath) {
-        logger.info(`[Delete] Deleting thumbnail: ${video.thumbnailPath}`)
-        await driveService.delete(video.thumbnailPath)
-      }
-
-      // Delete video record
-      logger.info(`[Delete] Deleting video record from database`)
+      const disk = videoDisk(video.skipAutoTranscription)
+      await disk.delete(video.filePath)
+      if (video.thumbnailPath) await disk.delete(video.thumbnailPath)
       await video.delete()
-      logger.info(`[Delete] Successfully deleted video ${video.id}`)
 
-      // Return success - Inertia compatible redirect
+      logger.info({ videoId: video.id, actorId: user.id, ownerId: video.userId }, 'Video deleted')
       return response.redirect('/gallery')
-    } catch (error) {
-      logger.error(`[Delete] Failed to delete video ${params.id}: ${error.message}`)
-      return response.internalServerError({
-        error: 'Failed to delete video',
-        message: error.message,
-      })
-    }
+    })
   }
 
   async preview(ctx: HttpContext) {
