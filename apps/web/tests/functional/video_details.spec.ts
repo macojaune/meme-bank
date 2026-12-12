@@ -6,6 +6,7 @@ import db from '@adonisjs/lucid/services/db'
 import { MigrationRunner } from '@adonisjs/lucid/migration'
 import { DateTime } from 'luxon'
 import User from '#models/user'
+import Category from '#models/category'
 import Video from '#models/video'
 import VideoRemix from '#models/video_remix'
 import Person from '#models/person'
@@ -469,6 +470,50 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.isNull(ownedVideo.region)
     assert.isTrue(ownedVideo.isPublished)
     assert.equal(ownedVideo.filePath, 'videos/fixture.mp4')
+  })
+
+  test('saves several new categories together and rejects invalid batches atomically', async ({
+    assert,
+    cleanup,
+  }) => {
+    const video = await Video.create({
+      userId: ownedVideo.userId,
+      title: 'Catégories multiples',
+      filePath: 'videos/categories.mp4',
+      uploadDate: DateTime.now(),
+      isPublished: true,
+    })
+    cleanup(() => video.delete())
+    const endpoint = '/api/v1/videos/' + video.id + '/details'
+    const retained = await Category.create({ name: 'Carnaval', slug: 'carnaval' })
+    await Category.create({ name: 'Zéro activité', slug: 'zero-activite', isActive: false })
+    const payload = { ...authPayload, categoryIds: [retained.id] }
+    const initial = await owner.request(endpoint, 'PATCH', payload)
+    assert.equal(initial.status, 200)
+    const batch = { ...payload, newCategories: [' Famille ', 'Été', 'famille', 'E\u0301te\u0301'] }
+    const denied = await owner.request(endpoint, 'PATCH', batch)
+    assert.equal(denied.status, 403)
+
+    const result = await editor.request(endpoint, 'PATCH', batch)
+    assert.equal(result.status, 200, await result.clone().text())
+    const saved = (await result.json()) as { categories: { id: string; name: string }[] }
+    assert.isTrue(saved.categories.some(({ id }) => id === retained.id))
+    const labels = saved.categories.map(({ name }) => name.toLowerCase()).sort()
+    assert.deepEqual(labels, ['carnaval', 'famille', 'été'])
+    const reread = await editor.request(endpoint)
+    assert.deepEqual(await reread.json(), saved)
+
+    const names = Array.from({ length: 20 }, (_, i) => 'Lot ' + i)
+    const overflow = await editor.request(endpoint, 'PATCH', { ...payload, newCategories: names })
+    assert.equal(overflow.status, 422)
+    const inactive = await editor.request(endpoint, 'PATCH', {
+      ...payload,
+      newCategories: ['Avant refus', 'Zéro activité'],
+    })
+    assert.equal(inactive.status, 422)
+    assert.isEmpty(await Category.query().whereIn('name', ['Avant refus', ...names]))
+    const unchanged = await editor.request(endpoint)
+    assert.deepEqual(await unchanged.json(), saved)
   })
 
   test('shared links survive login and associated videos exclude private and unrelated entries', async ({
