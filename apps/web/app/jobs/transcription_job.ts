@@ -7,7 +7,7 @@ import type { TranscriptionJobData, JobResult } from './types.js'
 import type { TranscriptionResult } from '#services/ai/ai_interfaces'
 import { getAIServiceFactory } from '#services/ai/ai_factory'
 import aiConfig from '#services/ai/ai_config'
-import { extractSpeechAudio, videoDuration, withLocalVideo } from '#services/video_media'
+import { extractSpeechAudio, reachesSourceEnd, withLocalVideo } from '#services/video_media'
 import { getRemixSource } from '#services/video_remix'
 import { excerptTranscript } from '#services/remix_transcription'
 import { enqueueVideoJob } from '#services/video_processing_queue'
@@ -60,8 +60,10 @@ async function transcribe(video: Video, remix: VideoRemix | null, language: stri
             TranscriptionStatus.IMPORTED,
           ].includes(revision.status)
         ) {
-          const duration = await withLocalVideo(source, videoDuration).catch(() => null)
-          if (duration !== null && remix.endMs === Math.round(duration * 1000)) {
+          const full = await withLocalVideo(source, (file) =>
+            reachesSourceEnd(file, remix.endMs)
+          ).catch(() => false)
+          if (full) {
             return { text: revision.transcriptionText, language: revision.language }
           }
         }
