@@ -1,5 +1,6 @@
 import { BaseModel, column } from '@adonisjs/lucid/orm'
 import type { DateTime } from 'luxon'
+import type { Crop } from '../../shared/remix_crop.js'
 
 export type RemixStatus = 'queued' | 'processing' | 'ready' | 'failed'
 
@@ -30,6 +31,12 @@ export default class VideoRemix extends BaseModel {
 
   @column()
   declare endMs: number
+
+  @column()
+  declare crop: Crop | null
+
+  @column()
+  declare coverMs: number | null
 
   @column()
   declare status: RemixStatus

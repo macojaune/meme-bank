@@ -8,12 +8,18 @@ import VideoRemix from '#models/video_remix'
 import QueueService from '#services/queue_service'
 import { dispatchVideoProcessing } from '#services/video_processing_queue'
 import { canViewVideo } from '#services/video_access'
+import type { Crop } from '../../shared/remix_crop.js'
 
-export const MIN_REMIX_DURATION_MS = 100
-export const MAX_REMIX_DURATION_MS = 60_000
+export { MIN_REMIX_DURATION_MS, MAX_REMIX_DURATION_MS } from '../../shared/remix_timeline.js'
 export const SOURCE_UNAVAILABLE = 'La vidéo d’origine est indisponible.'
 
-type RemixSelection = { title: string; startMs: number; endMs: number }
+type RemixSelection = {
+  title: string
+  startMs: number
+  endMs: number
+  crop?: Crop
+  coverMs?: number
+}
 
 export function viewRemix(remix: VideoRemix) {
   if (remix.status === 'ready' && !remix.videoId) {
@@ -26,11 +32,27 @@ export async function reserveRemix(
   requesterId: string,
   sourceVideoId: string,
   key: string,
-  { title, startMs, endMs }: RemixSelection
+  { title, startMs, endMs, crop, coverMs }: RemixSelection
 ) {
-  const fingerprint = createHash('sha256')
-    .update(JSON.stringify([sourceVideoId, title, startMs, endMs]))
-    .digest('hex')
+  // Preserve the deployed fingerprint for old requests. Use a fixed order for JSON fields.
+  const identity: unknown[] = [sourceVideoId, title, startMs, endMs]
+  if (crop || coverMs !== undefined) {
+    identity.push(
+      crop
+        ? [
+            crop.format,
+            crop.sourceWidth,
+            crop.sourceHeight,
+            crop.x,
+            crop.y,
+            crop.width,
+            crop.height,
+          ]
+        : null,
+      coverMs ?? null
+    )
+  }
+  const fingerprint = createHash('sha256').update(JSON.stringify(identity)).digest('hex')
 
   return db.transaction(async (client) => {
     const criteria = { requesterId, idempotencyKey: key }
@@ -40,8 +62,22 @@ export async function reserveRemix(
       if (!source || !canViewVideo(source, requesterId)) return { kind: 'not_found' } as const
 
       await client.rawQuery(
-        'insert into video_remixes (id, requester_id, source_video_id, idempotency_key, fingerprint, title, start_ms, end_ms, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, now(), now()) on conflict (requester_id, idempotency_key) do nothing',
-        [randomUUID(), requesterId, source.id, key, fingerprint, title, startMs, endMs]
+        `insert into video_remixes
+          (id, requester_id, source_video_id, idempotency_key, fingerprint, title, start_ms, end_ms, crop, cover_ms, created_at, updated_at)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())
+        on conflict (requester_id, idempotency_key) do nothing`,
+        [
+          randomUUID(),
+          requesterId,
+          source.id,
+          key,
+          fingerprint,
+          title,
+          startMs,
+          endMs,
+          crop ? JSON.stringify(crop) : client.knexRawQuery('null'),
+          coverMs ?? client.knexRawQuery('null'),
+        ]
       )
     }
 

@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import vine from '@vinejs/vine'
 import VideoRemix from '#models/video_remix'
+import { formats, MAX_DIMENSION, validCrop } from '../../shared/remix_crop.js'
 import {
   enqueueRemix,
   MAX_REMIX_DURATION_MS,
@@ -9,11 +10,26 @@ import {
   viewRemix,
 } from '#services/video_remix'
 
+const pixel = (minimum: number) =>
+  vine.number({ strict: true }).withoutDecimals().min(minimum).max(MAX_DIMENSION)
+
 const detailsValidator = vine.compile(
   vine.object({
     title: vine.string().trim().minLength(1).maxLength(255),
     startMs: vine.number().withoutDecimals().min(0).max(2_147_483_647),
     endMs: vine.number().withoutDecimals().min(1).max(2_147_483_647),
+    coverMs: vine.number({ strict: true }).withoutDecimals().min(0).max(2_147_483_647).optional(),
+    crop: vine
+      .object({
+        format: vine.enum(formats),
+        sourceWidth: pixel(2),
+        sourceHeight: pixel(2),
+        x: pixel(0),
+        y: pixel(0),
+        width: pixel(2),
+        height: pixel(2),
+      })
+      .optional(),
   })
 )
 
@@ -31,6 +47,15 @@ export default class VideoRemixesController {
       return response.unprocessableEntity({
         error: 'Choisis un titre et un extrait compris entre 0,1 et 60 secondes.',
       })
+    }
+
+    if (data.crop && !validCrop(data.crop)) {
+      return response.unprocessableEntity({
+        error: 'Le cadre dépasse l’image ou ne respecte pas le format.',
+      })
+    }
+    if (data.coverMs !== undefined && (data.coverMs < data.startMs || data.coverMs >= data.endMs)) {
+      return response.unprocessableEntity({ error: 'Choisis une couverture dans le passage.' })
     }
 
     const result = await reserveRemix(auth.user!.id, params.id, key.toLowerCase(), data)

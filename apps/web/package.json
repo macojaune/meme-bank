@@ -96,6 +96,7 @@
     "ioredis": "^5.9.2",
     "lucide-react": "^1.77.0",
     "luxon": "^3.6.1",
+    "mediabunny": "^1.66.5",
     "memebank-upload": "workspace:*",
     "motion": "^14.14.0",
     "pg": "^8.16.0",

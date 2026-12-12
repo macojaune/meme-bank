@@ -15,6 +15,8 @@ import Video from '#models/video'
 import VideoRemix from '#models/video_remix'
 import { completeRemix, getRemixSource, SOURCE_UNAVAILABLE } from '#services/video_remix'
 import { videoAssetStream, videoDisk } from '#services/video_storage'
+import { MAX_DIMENSION, validCrop } from '../../shared/remix_crop.js'
+import { clipError } from '../../shared/remix_timeline.js'
 import type { JobData, JobResult } from './types.js'
 
 const execute = promisify(execFile)
@@ -68,7 +70,7 @@ async function probe(path: string) {
         '-select_streams',
         'V:0',
         '-show_entries',
-        'format=duration:stream=width,height',
+        'format=duration:stream=width,height,sample_aspect_ratio:stream_side_data=rotation:stream_tags=rotate',
         '-of',
         'json',
         path,
@@ -77,26 +79,79 @@ async function probe(path: string) {
     )
     const result = JSON.parse(stdout) as {
       format?: { duration?: string }
-      streams?: Array<{ width?: number; height?: number }>
+      streams?: Array<{
+        width?: number
+        height?: number
+        sample_aspect_ratio?: string
+        side_data_list?: { rotation?: number }[]
+        tags?: { rotate?: string }
+      }>
     }
     const duration = Number(result.format?.duration)
     const stream = result.streams?.[0]
     if (!Number.isFinite(duration) || duration <= 0 || !stream?.width || !stream.height) return null
-    return { duration, width: stream.width, height: stream.height }
+    const rotation = Number(
+      stream.side_data_list?.find((item) => item.rotation !== undefined)?.rotation ??
+        stream.tags?.rotate ??
+        0
+    )
+    const [num, den] = (stream.sample_aspect_ratio || '').split(':').map(Number)
+    const sar = num > 0 && den > 0 ? num / den : 1
+    return { duration, width: stream.width, height: stream.height, rotation, sar }
   } catch {
     return null
   }
+}
+
+function renderFilters(
+  crop: VideoRemix['crop'],
+  input: NonNullable<Awaited<ReturnType<typeof probe>>>
+) {
+  const filters: string[] = []
+  if (crop) {
+    // FFmpeg autorotates before -vf. Match the browser's oriented, square-pixel grid
+    // to the actual stream, never trust the dimensions posted by the client alone.
+    const { width, height, rotation, sar } = input
+    const swapped = Math.abs(rotation % 180) === 90
+    const w = swapped ? crop.sourceHeight : crop.sourceWidth
+    const h = swapped ? crop.sourceWidth : crop.sourceHeight
+    const displayMatches =
+      (h === height && Math.abs(w - width * sar) < 1) ||
+      (w === width && Math.abs(h - height / sar) < 1)
+    if (!validCrop(crop) || rotation % 90 !== 0 || !displayMatches) {
+      throw new InvalidRemix('Le cadre ne correspond pas à la vidéo d’origine.')
+    }
+    if (sar !== 1) {
+      filters.push(`scale=${crop.sourceWidth}:${crop.sourceHeight}`, 'setsar=1')
+    }
+    filters.push(`crop=w=${crop.width}:h=${crop.height}:x=${crop.x}:y=${crop.y}:exact=1`)
+  }
+  filters.push(
+    'scale=w=min(1080\\,iw):h=min(1080\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2'
+  )
+  return filters.join(',')
 }
 
 async function extract(remix: VideoRemix, inputPath: string, outputPath: string) {
   const input = await probe(inputPath)
   if (!input)
     throw new InvalidRemix('La vidéo d’origine est illisible ou son format est incompatible.')
-  if (input.width > 4096 || input.height > 4096) {
+  if (input.width > MAX_DIMENSION || input.height > MAX_DIMENSION) {
     throw new InvalidRemix('La définition de la vidéo d’origine dépasse 4096 pixels.')
   }
   if (remix.endMs > Math.round(input.duration * 1000)) {
     throw new InvalidRemix('La fin de l’extrait dépasse la durée de la vidéo d’origine.')
+  }
+
+  const invalid = clipError(remix, Math.round(input.duration * 1000))
+  if (invalid) throw new InvalidRemix(invalid)
+  if (
+    remix.coverMs !== null &&
+    (!Number.isInteger(remix.coverMs) ||
+      remix.coverMs < remix.startMs ||
+      remix.coverMs >= remix.endMs)
+  ) {
+    throw new InvalidRemix('L’image de couverture doit appartenir au passage.')
   }
 
   const duration = (remix.endMs - remix.startMs) / 1000
@@ -124,7 +179,7 @@ async function extract(remix: VideoRemix, inputPath: string, outputPath: string)
       '-map_chapters',
       '-1',
       '-vf',
-      'scale=w=min(1080\\,iw):h=min(1080\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2',
+      renderFilters(remix.crop, input),
       '-fpsmax',
       '30',
       '-c:v',

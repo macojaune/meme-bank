@@ -8,6 +8,7 @@ import { recordCorrectionForDigest } from '#services/correction_digest'
 import { canViewVideo } from '#services/video_access'
 import Video from '#models/video'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
+import { excerptTranscript } from '#services/remix_transcription'
 import TranscriptionCorrected from '#events/transcription_corrected'
 
 export default class TranscriptionsController {
@@ -35,6 +36,11 @@ export default class TranscriptionsController {
         data: {
           id: transcription.id,
           text: transcription.transcriptionText,
+          segments:
+            transcription.status === TranscriptionStatus.FAILED ||
+            transcription.transcriptionText.startsWith('[Transcription placeholder')
+              ? []
+              : (excerptTranscript(transcription, 0, Number.MAX_SAFE_INTEGER)?.segments ?? []),
           language: transcription.language,
           status: transcription.status,
           confidence: transcription.confidence,
