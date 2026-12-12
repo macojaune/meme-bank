@@ -54,9 +54,10 @@ limité à 255 caractères et la transcription à 64 Kio. L’envoi dispose de
 120 secondes. La CLI envoie les octets du fichier d’origine. Si l’API
 refuse le format ou la taille, récupère un fichier compatible avant envoi.
 
-MemeBank rend le fichier disponible dès son stockage. L’import CLI ne
-programme aucune conversion, transcription ou génération de vignette.
-Le formulaire web conserve son circuit de traitement automatique.
+MemeBank rend le fichier disponible dès son stockage. Un traitement
+indépendant mesure sa durée et produit une vignette privée. L’import CLI
+préserve les octets d’origine et la transcription fournie. Il ne lance
+aucune transcription automatique.
 
 ## Résultat et relance
 

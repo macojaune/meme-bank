@@ -1,207 +1,160 @@
 import type { Job } from 'bullmq'
-import type { TranscriptionJobData, JobResult } from './types.js'
-import { getAIServiceFactory } from '../services/ai/ai_factory.js'
-import VideoTranscription, { TranscriptionStatus } from '../models/video_transcription.js'
-import QueueService from '../services/queue_service.js'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
-import Video from '../models/video.js'
+import logger from '@adonisjs/core/services/logger'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import type { TranscriptionJobData, JobResult } from './types.js'
+import type { TranscriptionResult } from '#services/ai/ai_interfaces'
+import { getAIServiceFactory } from '#services/ai/ai_factory'
+import aiConfig from '#services/ai/ai_config'
+import { extractSpeechAudio, withLocalVideo } from '#services/video_media'
+import { getRemixSource } from '#services/video_remix'
+import { excerptTranscript } from '#services/remix_transcription'
+import { enqueueVideoJob } from '#services/video_processing_queue'
+import QueueService from '#services/queue_service'
+import Video from '#models/video'
+import VideoRemix from '#models/video_remix'
+import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
 
-const MAX_RETRIES = 3
-const RETRY_DELAYS = [5000, 15000, 45000] // 5s, 15s, 45s (backoff exponentiel)
-
-/**
- * Sleep function for delays between retries
- */
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+async function target(data: TranscriptionJobData, client?: TransactionClientContract) {
+  const query = Video.query({ client }).where({ id: data.videoId, filePath: data.filePath })
+  if (client) query.forUpdate()
+  const video = await query.first()
+  if (!video?.userId) return null
+  const remix = await VideoRemix.query({ client })
+    .where({ videoId: video.id, status: 'ready' })
+    .first()
+  // CLI imports and remixes share private storage. Only the persisted, completed
+  // remix owned by the requester can opt into transcription on that disk.
+  if (remix) {
+    if (!video.skipAutoTranscription || remix.requesterId !== video.userId) return null
+  } else if (video.skipAutoTranscription || video.remixedFromVideoId) return null
+  const current = await VideoTranscription.query({ client })
+    .where({ videoId: video.id, isCurrent: true })
+    .first()
+  if (current && current.status !== TranscriptionStatus.FAILED) return null
+  return { video, remix, current }
 }
 
-/**
- * Job processor for transcription jobs with retry logic
- * Downloads video from S3, transcribes it, and stores the result
- */
-export async function processTranscriptionJob(job: Job<TranscriptionJobData>): Promise<JobResult> {
-  const { videoId, filePath, language } = job.data
-  const attempts = job.attemptsMade || 0
-
-  console.log(
-    `[Transcription] Processing job ${job.id} for video ${videoId} (attempt ${attempts + 1}/${MAX_RETRIES})`
-  )
-
-  try {
-    const video = await Video.find(videoId)
-    if (!video || video.skipAutoTranscription) return { success: true, data: { skipped: true } }
-
-    // Get the transcription service
-    const aiFactory = getAIServiceFactory()
-    const transcriptionService = aiFactory.getTranscriptionService()
-
-    // Check service health
-    const health = await transcriptionService.healthCheck()
-    if (!health.healthy) {
-      throw new Error(`Transcription service unhealthy: ${health.message}`)
+async function transcribe(video: Video, remix: VideoRemix | null, language: string) {
+  return withLocalVideo(video, async (path): Promise<TranscriptionResult> => {
+    const audio = await extractSpeechAudio(path)
+    if (!audio) return { text: '', language, segments: [] }
+    if (remix && video.remixedFromVideoId === remix.sourceVideoId) {
+      const source = await getRemixSource(remix)
+      if (source) {
+        const revision = await VideoTranscription.query()
+          .where({ videoId: source.id, isCurrent: true })
+          .whereNot('status', TranscriptionStatus.FAILED)
+          .first()
+        const result = revision && excerptTranscript(revision, remix.startMs, remix.endMs)
+        if (result) return result
+      }
     }
 
-    // Perform transcription
-    console.log(`[Transcription] Starting transcription for ${filePath}`)
-    const result = await transcriptionService.transcribe(filePath, {
-      language: language || 'fr',
-      includeTimestamps: true,
-    })
+    // Only the local Whisper implementation produces real speech here. Never
+    // submit a private remix to a remote provider or index placeholder output.
+    if (aiConfig.provider !== 'whispercpp') throw new Error('Local Whisper required')
+    const provider = getAIServiceFactory().getTranscriptionService()
+    const health = await provider.healthCheck()
+    if (!health.healthy) throw new Error('Whisper unavailable')
+    const result = await provider.transcribe(audio, { language, includeTimestamps: true })
+    if (result.error) throw new Error('Whisper transcription failed')
+    return result
+  })
+}
 
-    if (result.error) {
-      throw new Error(result.error)
-    }
-
-    console.log(
-      `[Transcription] Completed for video ${videoId}, text length: ${result.text.length}`
+async function store(data: TranscriptionJobData, result: TranscriptionResult | null) {
+  return db.transaction(async (client) => {
+    // Match the correction controller's lock. A late retry must not overwrite
+    // a correction, recreate deleted content or add a second current revision.
+    const state = await target(data, client)
+    if (!state) return null
+    const { video, remix, current } = state
+    if (!result && current) return null
+    if (current) await current.merge({ isCurrent: false }).save()
+    await VideoTranscription.create(
+      {
+        videoId: video.id,
+        revisionNumber: (current?.revisionNumber ?? 0) + 1,
+        status: result ? TranscriptionStatus.AUTO_GENERATED : TranscriptionStatus.FAILED,
+        transcriptionText: result?.text ?? '',
+        language: result?.language ?? data.language ?? 'fr',
+        confidence: result?.confidence ?? null,
+        isCurrent: true,
+        segmentsJson: result?.segments ? JSON.stringify(result.segments) : null,
+        pointsAwarded: 0,
+        generatedAt: DateTime.now(),
+      },
+      { client }
     )
 
-    // Store transcription in database
-    const transcription = await db.transaction(async (client) => {
-      const currentVideo = await Video.query({ client }).where('id', videoId).forUpdate().first()
-      if (!currentVideo || currentVideo.skipAutoTranscription) return null
-      if (await VideoTranscription.query({ client }).where({ videoId, isCurrent: true }).first()) {
-        return null
-      }
-      return VideoTranscription.create(
-        {
-          videoId: videoId,
-          revisionNumber: 1,
-          status: TranscriptionStatus.AUTO_GENERATED,
-          transcriptionText: result.text,
-          language: result.language,
-          confidence: result.confidence || null,
-          isCurrent: true,
-          segmentsJson: result.segments ? JSON.stringify(result.segments) : null,
-          pointsAwarded: 0,
-          generatedAt: DateTime.now(),
-        },
-        { client }
-      )
-    })
-    if (!transcription) return { success: true, data: { skipped: true } }
+    return { webUpload: !remix && !video.skipAutoTranscription && !video.remixedFromVideoId }
+  })
+}
 
-    console.log(`[Transcription] Stored in database with id: ${transcription.id}`)
-
-    // Auto-publish video if transcription has content
-    if (result.text && result.text.trim().length > 0) {
-      try {
-        await Video.query()
-          .where('id', videoId)
-          .whereNotNull('user_id')
-          .where('is_published', false)
-          .update({ isPublished: true })
-      } catch (publishError) {
-        console.error(`[Transcription] Failed to auto-publish video ${videoId}:`, publishError)
-      }
-    }
-
-    // Queue embedding job with the transcription text
-    try {
-      const queueService = new QueueService()
-      await queueService.addJob('embedding', {
-        videoId: videoId,
-        transcription: result.text,
-      })
-      console.log(`[Transcription] Embedding job queued for video ${videoId}`)
-    } catch (queueError) {
-      console.error('[Transcription] Failed to queue embedding job:', queueError)
-    }
-
-    // Queue thumbnail generation job
-    try {
-      const queueService = new QueueService()
-      await queueService.addJob('videoProcessing', {
-        videoId: videoId,
-        filePath: filePath,
-      })
-      console.log(`[Transcription] Thumbnail job queued for video ${videoId}`)
-    } catch (queueError) {
-      console.error('[Transcription] Failed to queue thumbnail job:', queueError)
-    }
-
-    return {
-      success: true,
-      data: {
-        videoId,
-        text: result.text,
-        language: result.language,
-        segments: result.segments,
-        duration: result.duration,
-      },
-    }
-  } catch (error) {
-    console.error(`[Transcription] Job ${job.id} failed (attempt ${attempts + 1}):`, error)
-
-    // Check if we should retry
-    if (attempts < MAX_RETRIES - 1) {
-      const delay = RETRY_DELAYS[attempts] || 45000
-      console.log(`[Transcription] Retrying in ${delay}ms...`)
-      await sleep(delay)
-
-      // Throw error to trigger BullMQ retry mechanism
-      throw error
-    }
-
-    // Max retries reached - mark as failed
-    console.error(`[Transcription] Max retries (${MAX_RETRIES}) reached for video ${videoId}`)
-
-    // Store failed transcription record
-    try {
-      const inserted = await db.transaction(async (client) => {
-        const video = await Video.query({ client }).where('id', videoId).forUpdate().first()
-        if (!video || video.skipAutoTranscription) return null
-        if (
-          await VideoTranscription.query({ client }).where({ videoId, isCurrent: true }).first()
-        ) {
-          return null
-        }
-        return VideoTranscription.create(
-          {
-            videoId: videoId,
-            revisionNumber: 1,
-            status: TranscriptionStatus.FAILED,
-            transcriptionText: '',
-            language: language || 'fr',
-            confidence: null,
-            isCurrent: true,
-            segmentsJson: null,
-            pointsAwarded: 0,
-            generatedAt: DateTime.now(),
-          },
-          { client }
-        )
-      })
-      if (!inserted) return { success: true, data: { skipped: true } }
-
-      // Send to dead letter queue for admin review
-      const queueService = new QueueService()
-      await queueService.addJob('deadLetter', {
-        videoId: videoId,
-        filePath: filePath,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        jobType: 'transcription',
-        failedAt: DateTime.now().toISO(),
-      })
-    } catch (dbError) {
-      console.error('[Transcription] Failed to store failed transcription:', dbError)
-    }
-
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : 'Unknown transcription error',
-    }
+// Keep the web form's existing policy separate from the revision transaction.
+// Both the caller and the conditional update exclude private imports and remixes.
+async function publishWebUpload(videoId: string) {
+  try {
+    await Video.query()
+      .where('id', videoId)
+      .whereNotNull('user_id')
+      .whereNull('remixed_from_video_id')
+      .where('skip_auto_transcription', false)
+      .where('is_published', false)
+      .update({ isPublished: true })
+  } catch {
+    logger.warn({ videoId }, 'Could not publish web upload')
   }
 }
 
-/**
- * Create and start the transcription worker
- */
+export async function processTranscriptionJob(job: Job<TranscriptionJobData>): Promise<JobResult> {
+  const { videoId, filePath, language } = job.data
+  const state = await target(job.data)
+  if (!state) return { success: true, data: { skipped: true } }
+  let result: TranscriptionResult
+  try {
+    result = await transcribe(state.video, state.remix, language || 'fr')
+  } catch {
+    const error = 'Video transcription failed'
+    if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
+      if (await store(job.data, null)) {
+        await enqueueVideoJob(
+          'deadLetter',
+          {
+            videoId,
+            filePath,
+            error,
+            jobType: 'transcription',
+            failedAt: DateTime.now().toISO(),
+          },
+          'transcription-' + videoId
+        )
+      }
+    }
+    throw new Error(error)
+  }
+  const stored = await store(job.data, result)
+  if (!stored) return { success: true, data: { skipped: true } }
+  // Remix search uses the current SQL revision. Keep private speech out of Redis.
+  if (stored.webUpload && result.text.trim()) {
+    await publishWebUpload(videoId)
+    try {
+      await enqueueVideoJob(
+        'embedding',
+        { videoId, transcription: result.text },
+        'embedding-' + videoId
+      )
+    } catch {
+      logger.warn({ videoId }, 'Could not queue web embedding')
+    }
+  }
+  return { success: true, data: { videoId } }
+}
+
 export async function createTranscriptionWorker() {
   const queueService = new QueueService()
-
   return queueService.createWorker(
     'transcription',
     processTranscriptionJob as (job: any) => Promise<JobResult>

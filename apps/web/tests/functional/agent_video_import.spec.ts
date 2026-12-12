@@ -11,6 +11,9 @@ import Tag from '#models/tag'
 import { DateTime } from 'luxon'
 import VideoTranscription, {TranscriptionStatus} from '#models/video_transcription'
 import { processTranscriptionJob } from '#jobs/transcription_job'
+import { processThumbnailJob } from '#jobs/thumbnail_job'
+import { videoDisk } from '#services/video_storage'
+import { registerMediaTests } from './media_processing.js'
 
 type ImportResult = {
   videoId: string
@@ -67,6 +70,21 @@ class WebSession {
   async login(email: string) {
     await this.request('/login', { inertia: true })
     return this.request('/login', { login: email })
+  }
+}
+
+async function runMediaJob(videoId: string) {
+  const queue = new Queue('video-processing', { connection: redis })
+  const events = new QueueEvents('video-processing', { connection: redis })
+  const worker = new Worker('video-processing', processThumbnailJob, { connection: redis })
+  try {
+    await events.waitUntilReady()
+    const job = await queue.getJob('upload-' + videoId)
+    if (!job) throw new Error('Missing media job')
+    await job.waitUntilFinished(events, 15_000)
+    return await Video.findOrFail(videoId)
+  } finally {
+    await Promise.all([worker.close(), events.close(), queue.close()])
   }
 }
 
@@ -299,12 +317,13 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     const video = await Video.findOrFail(videoId)
     assert.isTrue(video.isPublished)
 
-    const thumbnails = new Queue('video-processing', { connection: redis })
-    try {
-      assert.isUndefined(await thumbnails.getJob(`upload-${videoId}`))
-    } finally {
-      await thumbnails.close()
-    }
+    const processed = await runMediaJob(videoId)
+    assert.isAbove(processed.durationSeconds!, 0)
+    assert.isTrue(!!processed.thumbnailPath)
+    assert.deepEqual(new Uint8Array(await videoDisk(true).getBytes(video.filePath)), fixture)
+    assert.isFalse(await videoDisk(false).exists(processed.thumbnailPath!))
+    const raw = await fetch(objectEndpoint + '/' + privateBucket + '/' + processed.thumbnailPath)
+    assert.equal(raw.status, 403)
 
     const queue = new Queue('transcription', { connection: redis })
     const events = new QueueEvents('transcription', { connection: redis })
@@ -432,8 +451,10 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     revision.status=TranscriptionStatus.AUTO_GENERATED
     await revision.save()
     assert.equal(await stage(),'thumbnail')
-    video.thumbnailPath='thumbnails/'+video.id+'.jpg'
-    await video.save()
+    const processed = await runMediaJob(video.id)
+    assert.isTrue(await videoDisk(false).exists(processed.thumbnailPath!))
+    assert.isAbove(processed.durationSeconds!, 0)
+    assert.isFalse(processed.isPublished)
     assert.equal(await stage(),'ready')
     const queue = new Queue('transcription', { connection: redis })
     try {
@@ -443,4 +464,8 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
       await queue.close()
     }
   })
+
+  if (process.env.MEMEBANK_MEDIA_TESTS === '1') {
+    registerMediaTests(() => ({ owner, otherMember, session: () => new WebSession(), runMediaJob }))
+  }
 })
