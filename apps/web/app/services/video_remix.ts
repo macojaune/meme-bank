@@ -9,8 +9,7 @@ import QueueService from '#services/queue_service'
 import { dispatchVideoProcessing } from '#services/video_processing_queue'
 import { canViewVideo } from '#services/video_access'
 
-export const MIN_REMIX_DURATION_MS = 100
-export const MAX_REMIX_DURATION_MS = 60_000
+export { MIN_REMIX_DURATION_MS, MAX_REMIX_DURATION_MS } from '../../shared/remix_timeline.js'
 export const SOURCE_UNAVAILABLE = 'La vidéo d’origine est indisponible.'
 
 type RemixSelection = { title: string; startMs: number; endMs: number }
