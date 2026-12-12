@@ -2,7 +2,7 @@
 
 Le code de l’extension Raycast est sous [licence MIT](assets/LICENSE.txt).
 
-Ouvrez un brouillon de message, lancez Raycast, puis tapez **MemeBank**. La commande affiche d’abord les huit dernières vidéos utilisées sur ce Mac, puis les vidéos publiées du catalogue par date de publication. Chaque ligne affiche le titre et jusqu’à trois tags ou personnes associées. Sans tag ni personne, elle affiche un extrait de la transcription si elle existe. Tapez quelques mots du titre, de la description ou d’une transcription pour chercher une réplique.
+Ouvrez un brouillon de message, lancez Raycast, puis tapez **MemeBank**. La commande affiche d’abord les huit dernières vidéos utilisées sur ce Mac, puis les vidéos publiées du catalogue par date de publication. Chaque version publiée a sa propre ligne. Le libellé **Remix** distingue les extraits. Tapez quelques mots d’une réplique, même sans les accents ou les apostrophes. Le passage trouvé apparaît avec sa graphie d’origine, y compris sur les vidéos étiquetées. La recherche couvre aussi les titres, descriptions, personnes et catégories. La copie et le collage utilisent le fichier de la version sélectionnée.
 
 | Action | Raccourci |
 | --- | --- |

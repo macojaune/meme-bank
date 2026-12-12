@@ -31,15 +31,19 @@ export default class SearchController {
 
       const query = request.input('q', '')
       const region = request.input('region', '')
-      // Support multiple personIds (can be string or array)
-      let personIds = request.input('personId', [])
-      if (!Array.isArray(personIds)) {
-        personIds =
-          typeof personIds === 'string' && personIds
-            ? personIds.split(',')
-            : personIds
-              ? [personIds]
-              : []
+      const rawPeople = request.input('personId', '')
+      const personIds =
+        typeof rawPeople === 'string' ? (rawPeople ? rawPeople.split(',') : []) : rawPeople
+      const mode = request.input('mode')
+      const grouping = request.input('groupFamilies', '0')
+      if (
+        (mode !== undefined && !['all', 'originals', 'remixes', 'mine'].includes(mode)) ||
+        !['0', '1'].includes(grouping)
+      ) {
+        return response.badRequest({ error: 'Mode de recherche invalide.' })
+      }
+      if (mode === 'mine' && !auth.user) {
+        return response.forbidden({ error: 'Une session membre est requise pour vos créations.' })
       }
       const sortBy = request.input('sortBy')
       const page = Number(request.input('page', 1))
@@ -51,6 +55,8 @@ export default class SearchController {
         query.length > 500 ||
         query.includes('\u0000') ||
         typeof region !== 'string' ||
+        region.includes('\u0000') ||
+        !Array.isArray(personIds) ||
         !personIds.every((id: unknown) => typeof id === 'string' && isUuid(id)) ||
         !Number.isSafeInteger(page) ||
         page < 1 ||
@@ -73,11 +79,18 @@ export default class SearchController {
         since,
         minViews,
         videoIds,
+        mode: mode ?? 'all',
+        groupFamilies: grouping === '1',
         memberId: auth.user?.id,
-        includeOwnImports: request.input('includeOwnImports') === '1',
+        // Existing clients can explicitly request their own imports. New shared
+        // modes must never include drafts, even with this legacy flag.
+        includeOwnImports:
+          mode === undefined && grouping === '0' && request.input('includeOwnImports') === '1',
       })
       const results = videos.all().map((video) => ({
         match: matchFor(video),
+        isRemix: video.$extras.is_remix,
+        family: video.$extras.family_count ? { count: video.$extras.family_count } : undefined,
         id: video.id,
         title: video.title,
         description: video.description,

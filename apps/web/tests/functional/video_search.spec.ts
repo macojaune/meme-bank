@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { MigrationRunner } from '@adonisjs/lucid/migration'
@@ -47,6 +48,8 @@ type Result = {
   title: string
   filePath: string
   isPublished: boolean
+  isRemix: boolean
+  family?: { count: number }
   match?: { text: string; startMs: number | null }
 }
 
@@ -105,6 +108,12 @@ test.group('Recherche — HTTP et PostgreSQL isolés', (group) => {
   let original: Video
   let exact: Video
   let draft: Video
+  let root: Video
+  let child: Video
+  let sibling: Video
+  let excerpt: Video
+  let privateRemix: Video
+  let secondRoot: Video
   let person: Person
   let guest: Person
   const phrase = 'Misié, zòt sé dòktè ?'
@@ -161,6 +170,48 @@ test.group('Recherche — HTTP et PostgreSQL isolés', (group) => {
       category_id: category.id,
       created_at: new Date(),
     })
+
+    root = await video(author, 'Festival original', {
+      skipAutoTranscription: false,
+      filePath: 'videos/899f3dd4-6a85-4886-9995-263b4c86e67e.mp4',
+      viewCount: 100,
+      createdAt: DateTime.utc(2025, 2, 1),
+    })
+    child = await video(other, 'Festival première branche', {
+      remixedFromVideoId: root.id,
+      durationSeconds: 5,
+      viewCount: 50,
+      createdAt: DateTime.utc(2025, 2, 2),
+    })
+    sibling = await video(author, 'Festival autre branche', {
+      remixedFromVideoId: root.id,
+      region: 'martinique',
+      likeCount: 13,
+      createdAt: DateTime.utc(2025, 2, 3),
+    })
+    excerpt = await video(author, 'Festival court', {
+      skipAutoTranscription: false,
+      filePath: 'videos/9772f8cb-d666-4a2e-8a5a-c2ae53559850.mp4',
+      remixedFromVideoId: child.id,
+      durationSeconds: 2,
+      viewCount: 8,
+      createdAt: DateTime.utc(2025, 2, 4),
+    })
+    privateRemix = await video(author, 'Festival confidentiel', {
+      remixedFromVideoId: child.id,
+      isPublished: false,
+      durationSeconds: 1,
+    })
+    secondRoot = await video(other, 'Festival voisin', {
+      viewCount: 22,
+      likeCount: 4,
+      createdAt: DateTime.utc(2025, 2, 5),
+    })
+    await transcribe(root, 'Avant, sa pété. Après.')
+    await transcribe(child, 'Avant, sa pété.')
+    await transcribe(excerpt, 'Sa pété.')
+    await transcribe(privateRemix, 'Sa pété. Inédit.')
+    await transcribe(secondRoot, 'Sa pété aussi.')
   })
 
   test('retrouve la bonne graphie et les seuls repères de la transcription courante', async ({
@@ -243,5 +294,156 @@ test.group('Recherche — HTTP et PostgreSQL isolés', (group) => {
       const response = await fetch(endpoint + '?' + query, { headers: token })
       assert.equal(response.status, 400, query)
     }
+  })
+
+  test('groupe les versions visibles avant pagination et trie les représentants', async ({
+    assert,
+  }) => {
+    const params = { q: 'sa pete', groupFamilies: '1', sortBy: 'views', limit: '1' }
+    for (const headers of [member, owner, token]) {
+      const first = await search(params, headers)
+      const second = await search({ ...params, page: '2' }, headers)
+      assert.equal(first.meta.total, 2)
+      assert.equal(first.meta.lastPage, 2)
+      assert.deepEqual(ids(first.data), [secondRoot.id])
+      assert.deepEqual(first.data[0].family, { count: 1 })
+      assert.isFalse(first.data[0].isRemix)
+      assert.deepEqual(ids(second.data), [excerpt.id])
+      assert.deepEqual(second.data[0].match, { text: 'Sa pété.', startMs: null })
+      assert.isTrue(second.data[0].isRemix)
+      assert.deepEqual(second.data[0].family, { count: 4 })
+      assert.equal(second.data[0].filePath, '/api/v1/videos/' + excerpt.id + '/media')
+      assert.notInclude(JSON.stringify(second), privateRemix.id)
+      assert.notInclude(JSON.stringify(second), privateRemix.title)
+    }
+    const limited = await search({ ...params, minViews: '40' }, token)
+    assert.deepEqual(ids(limited.data), [child.id])
+    assert.equal(limited.meta.total, 1)
+    assert.deepEqual(limited.data[0].family, { count: 4 })
+    const branch = await search({ q: 'Festival', region: 'martinique', groupFamilies: '1' }, member)
+    assert.deepEqual(ids(branch.data), [sibling.id])
+    assert.deepEqual(branch.data[0].family, { count: 4 })
+    const words = await search({ q: 'apres', groupFamilies: '1' }, token)
+    assert.deepEqual(ids(words.data), [root.id])
+    assert.deepEqual(
+      await resultIds(
+        { q: 'sa pete', groupFamilies: '1', mode: 'originals', sortBy: 'oldest' },
+        member
+      ),
+      [root.id, secondRoot.id]
+    )
+    assert.deepEqual(
+      await resultIds({ q: 'sa pete', groupFamilies: '1', mode: 'remixes' }, token),
+      [excerpt.id]
+    )
+  })
+
+  test('préserve les versions individuelles et les identifiants directs', async ({ assert }) => {
+    const q = 'festival'
+    const flat = await search({ q, sortBy: 'oldest', limit: '2' }, token)
+    assert.equal(flat.meta.total, 5)
+    assert.equal(flat.meta.lastPage, 3)
+    assert.deepEqual(ids(flat.data), [root.id, child.id])
+    assert.notProperty(flat.data[0], 'family')
+    const videoIds = [root.id, child.id, sibling.id, excerpt.id, privateRemix.id].join(',')
+    const recent = await search({ videoIds, groupFamilies: '1', sortBy: 'oldest' }, token)
+    assert.deepEqual(ids(recent.data), [root.id, child.id, sibling.id, excerpt.id])
+    assert.notProperty(recent.data[0], 'family')
+    assert.deepEqual(await resultIds({ q, mode: 'remixes', sortBy: 'likes', limit: '1' }, token), [
+      sibling.id,
+    ])
+    const plain = await search({ groupFamilies: '1', sortBy: 'views', limit: '1' }, member)
+    assert.deepEqual(ids(plain.data), [root.id])
+    assert.deepEqual(plain.data[0].family, { count: 4 })
+  })
+
+  test('sert les octets du bon média au jeton de lecture et refuse les brouillons', async ({
+    assert,
+  }) => {
+    const { data } = await search({ videoIds: [root.id, excerpt.id].join(',') }, token)
+    assert.lengthOf(data, 2)
+    for (const version of [root, excerpt]) {
+      const row = data.find((item) => item.id === version.id)!
+      const media = await fetch(origin + row.filePath, { headers: token })
+      assert.equal(media.status, 200)
+      const fixture = await readFile(app.makePath('resources/seed/memes', version.filePath))
+      assert.isTrue(Buffer.from(await media.arrayBuffer()).equals(fixture))
+    }
+    for (const headers of [member, token]) {
+      const media = await fetch(origin + '/api/v1/videos/' + privateRemix.id + '/media', {
+        headers,
+      })
+      assert.equal(media.status, 404)
+    }
+  })
+
+  test('isole les créations personnelles et refuse le mode privé aux jetons', async ({
+    assert,
+  }) => {
+    const params = { q: 'festival', mode: 'mine', sortBy: 'oldest' }
+    assert.deepEqual(await resultIds(params, owner), [
+      root.id,
+      sibling.id,
+      excerpt.id,
+      privateRemix.id,
+    ])
+    assert.deepEqual(await resultIds(params, member), [child.id, secondRoot.id])
+    const personal = await search({ ...params, q: 'inedit', groupFamilies: '1' }, owner)
+    assert.deepEqual(ids(personal.data), [privateRemix.id])
+    assert.deepEqual(personal.data[0].family, { count: 5 })
+    assert.deepEqual(await resultIds({ ...params, q: 'inedit', groupFamilies: '1' }, member), [])
+    for (const headers of [owner, member, token]) {
+      const shared = await search({ mode: 'all', q: 'inedit', includeOwnImports: '1' }, headers)
+      assert.deepEqual(shared.data, [])
+      assert.equal(shared.meta.total, 0)
+    }
+    const forbidden = await fetch(endpoint + '?mode=mine&includeOwnImports=1', { headers: token })
+    assert.equal(forbidden.status, 403)
+    for (const query of ['mode=bad', 'mode=mine&mode=all', 'groupFamilies=true']) {
+      const response = await fetch(endpoint + '?' + query, { headers: token })
+      assert.equal(response.status, 400)
+    }
+  })
+
+  test('un parent privé ne relie pas deux branches visibles et ne laisse aucune donnée', async ({
+    assert,
+  }) => {
+    const hidden = await video(author, 'Parent secret', { isPublished: false })
+    const left = await video(other, 'Enfant A', { remixedFromVideoId: hidden.id })
+    const right = await video(other, 'Enfant B', { remixedFromVideoId: hidden.id })
+    for (const headers of [member, token]) {
+      const response = await search({ q: 'enfant', groupFamilies: '1' }, headers)
+      assert.sameMembers(ids(response.data), [left.id, right.id])
+      for (const item of response.data) assert.deepEqual(item.family, { count: 1 })
+      assert.notInclude(JSON.stringify(response), hidden.id)
+      assert.notInclude(JSON.stringify(response), hidden.title)
+    }
+  })
+
+  test('actualise le passage, le représentant et le nombre après correction et retrait', async ({
+    assert,
+  }) => {
+    const source = await video(author, 'Séquence de test')
+    const remix = await video(other, 'Micro-extrait', { remixedFromVideoId: source.id })
+    await transcribe(source, 'An nou ay.')
+    const revision = await transcribe(remix, 'An nou ay.')
+    const params = { q: 'an nou ay', groupFamilies: '1' }
+    const before = await search(params, token)
+    assert.deepEqual(ids(before.data), [remix.id])
+    assert.deepEqual(before.data[0].family, { count: 2 })
+
+    await revision.merge({ isCurrent: false }).save()
+    await transcribe(remix, 'Mèsi anpil.', { revisionNumber: 2 })
+    assert.deepEqual(await resultIds(params, token), [source.id])
+    const corrected = await search({ ...params, q: 'mesi anpil' }, token)
+    assert.deepEqual(ids(corrected.data), [remix.id])
+    assert.deepEqual(corrected.data[0].match, { text: 'Mèsi anpil.', startMs: null })
+
+    await remix.merge({ isPublished: false }).save()
+    const after = await search(params, token)
+    assert.deepEqual(after.data[0].family, { count: 1 })
+    assert.deepEqual(await resultIds({ videoIds: remix.id }, token), [])
+    assert.deepEqual(await resultIds({ q: 'mesi anpil' }, owner), [])
+    assert.deepEqual(await resultIds({ q: 'mesi anpil', mode: 'mine' }, member), [remix.id])
   })
 })

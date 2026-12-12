@@ -8,6 +8,8 @@ export interface Video {
   filePath?: string | null
   skipAutoTranscription?: boolean
   durationSeconds?: number | null
+  isRemix?: boolean
+  match?: { text: string; startMs: number | null }
   transcription?: { text: string } | null
 }
 
@@ -98,10 +100,12 @@ export function orderByRecentIds(ids: string[], videos: Video[]) {
 
 export function videoLabels(video: Video) {
   const names = [...(video.tags ?? []), ...(video.persons ?? [])].map(({ name }) => name.trim())
+  if (video.isRemix) names.unshift('Remix')
   return [...new Set(names.filter(Boolean))]
 }
 
 export function subtitle(video: Video, query: string) {
+  if (query && video.match?.text) return video.match.text.replace(/\s+/g, ' ').trim()
   const text = (video.transcription?.text || '').replace(/\s+/g, ' ').trim()
   const hit = query ? text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase()) : 0
   const start = Math.max(0, hit - 20)
