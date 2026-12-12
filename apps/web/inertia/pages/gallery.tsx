@@ -245,7 +245,7 @@ export default function Gallery({ uploadedVideoId, userId, likedVideoIds }: Gall
             type="button"
             ref={catalog.more}
             onClick={catalog.nextPage}
-            className="mx-auto mt-6 block p-3 font-bold underline"
+            className="mx-auto block p-3 font-bold underline"
           >
             Charger plus de vidéos
           </button>

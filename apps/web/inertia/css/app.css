@@ -495,8 +495,18 @@ body {
 
 .video-grid {
   display: grid;
-  gap: 1.75rem 1.5rem;
+  column-gap: 1.5rem;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
+}
+
+.video-card {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  /* Share the thumbnail, badges, copy, counters and optional publish action per row. */
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+  margin-bottom: 1.75rem;
 }
 
 .featured-video {
