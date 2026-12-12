@@ -1,13 +1,16 @@
 import { useState } from 'react'
+import { Bookmark } from 'lucide-react'
 import axios from 'axios'
 import { Button } from './motion/button/base'
 
 export default function SaveVideoButton({
   videoId,
+  compact,
   saved,
   onChange,
 }: {
   videoId: string
+  compact?: boolean
   saved: boolean
   onChange: (value: boolean) => void
 }) {
@@ -28,18 +31,29 @@ export default function SaveVideoButton({
       setBusy(false)
     }
   }
+  const label = saved ? 'Retirer des vidéos à voir plus tard' : 'Garder pour plus tard'
   return (
-    <div>
+    <div className={compact ? 'contents' : ''}>
       <Button
         type="button"
-        className="h-auto rounded-none border-2 border-black bg-white px-3 py-2 font-bold text-black"
+        className={
+          compact
+            ? 'viewer-action'
+            : 'h-auto rounded-none border-2 border-black bg-white px-3 py-2 font-bold text-black'
+        }
+        aria-label={label}
+        title={compact ? label : undefined}
         aria-pressed={saved}
         disabled={busy}
         onClick={toggle}
       >
-        {saved ? 'Retirer des vidéos à voir plus tard' : 'Garder pour plus tard'}
+        {compact ? <Bookmark aria-hidden fill={saved ? 'currentColor' : 'none'} /> : label}
       </Button>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="order-last w-full text-sm">
+          {error}
+        </p>
+      )}
     </div>
   )
 }

@@ -9,6 +9,7 @@ import Video from '#models/video'
 import Person from '#models/person'
 import Notification from '#models/notification'
 import env from '#start/env'
+import type { VideoVersion } from '../../shared/video_version.js'
 
 const origin = 'http://127.0.0.1:46388'
 const password = randomUUID()
@@ -677,4 +678,133 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.lengthOf(await rows(), 5)
   })
 
+  test('lineage exposes only connected, readable versions, separately from suggestions', async ({
+    assert,
+  }) => {
+    const creator = await User.create({
+      fullName: 'Crédit original',
+      email: randomUUID() + '@example.invalid',
+      password,
+    })
+    const fixture = {
+      userId: ownedVideo.userId,
+      filePath: 'videos/family.mp4',
+      thumbnailPath: 'thumbnails/family.jpg',
+      uploadDate: DateTime.now(),
+      durationSeconds: 7,
+      isPublished: true,
+      region: 'martinique',
+    }
+    const root = await Video.create({ ...fixture, userId: creator.id, title: 'Racine' })
+    const child = await Video.create({ ...fixture, title: 'A', remixedFromVideoId: root.id })
+    const sibling = await Video.create({ ...fixture, title: 'B', remixedFromVideoId: root.id })
+    const leaf = await Video.create({ ...fixture, title: 'A.1', remixedFromVideoId: child.id })
+    const privateBranch = await Video.create({
+      ...fixture,
+      isPublished: false,
+      title: 'Brouillon confidentiel',
+      remixedFromVideoId: root.id,
+    })
+    const outside = await Video.create({ ...fixture, title: 'Suggestion' })
+    const read = async (viewer: Session, video: Video) => {
+      const result = await viewer.request('/api/v1/videos/' + video.id + '/details')
+      assert.equal(result.status, 200, await result.clone().text())
+      assert.include(result.headers.get('cache-control') ?? '', 'no-store')
+      return (await result.json()) as {
+        versions: VideoVersion[]
+        source: { id: string; title: string } | null
+        related: { id: string }[]
+      }
+    }
+    const family = await read(member, leaf)
+    assert.deepEqual(family.source, { id: child.id, title: child.title })
+    assert.sameMembers(
+      family.versions.map((v) => v.id),
+      [root.id, child.id, sibling.id, leaf.id]
+    )
+    assert.deepEqual(family.versions[0].author, { id: creator.id, name: creator.fullName })
+    assert.isFalse(family.versions[0].isRemix)
+    const idx = family.versions.findIndex((v) => v.id === leaf.id)
+    assert.equal(family.versions[idx - 1].id, child.id)
+    assert.include(family.versions[idx], {
+      depth: 2,
+      parentId: child.id,
+      durationSeconds: 7,
+      isRemix: true,
+      thumbnailPath: '/api/v1/videos/' + leaf.id + '/thumbnail',
+    })
+    assert.equal(family.versions[idx].author?.id, ownedVideo.userId)
+    assert.notInclude(JSON.stringify(family), fixture.filePath)
+    assert.notInclude(JSON.stringify(family), privateBranch.id)
+    assert.notInclude(JSON.stringify(family), privateBranch.title)
+    assert.include(
+      family.related.map((v) => v.id),
+      outside.id
+    )
+    assert.isFalse(family.related.some((v) => family.versions.some((row) => row.id === v.id)))
+    assert.lengthOf((await read(owner, root)).versions, 5)
+    for (const asset of ['details', 'media', 'thumbnail']) {
+      const denied = await member.request('/api/v1/videos/' + privateBranch.id + '/' + asset)
+      assert.equal(denied.status, 404)
+    }
+
+    const edit = await member.request(
+      '/api/v1/videos/' + privateBranch.id + '/details',
+      'PATCH',
+      authPayload
+    )
+    assert.equal(edit.status, 404)
+    await creator.delete()
+    assert.isNull((await read(member, leaf)).versions[0].author)
+    await root.merge({ isPublished: false, title: 'Original masqué' }).save()
+    const hiddenRoot = await read(member, leaf)
+    assert.deepEqual(hiddenRoot.source, { id: child.id, title: child.title })
+    assert.deepEqual(
+      hiddenRoot.versions.map((v) => v.id),
+      [child.id, leaf.id]
+    )
+    assert.isNull(hiddenRoot.versions[0].parentId)
+    assert.notInclude(JSON.stringify(hiddenRoot), root.id)
+    assert.notInclude(JSON.stringify(hiddenRoot), root.title)
+    await root.merge({ isPublished: true }).save()
+    await child.merge({ isPublished: false, title: 'Source cachée' }).save()
+    const cut = await read(member, leaf)
+    assert.isNull(cut.source)
+    assert.lengthOf(cut.versions, 1)
+    assert.isNull(cut.versions[0].parentId)
+    assert.notInclude(JSON.stringify(cut), child.id)
+    assert.notInclude(JSON.stringify(cut), child.title)
+    assert.sameMembers(
+      (await read(member, root)).versions.map((v) => v.id),
+      [root.id, sibling.id]
+    )
+    assert.equal((await read(owner, leaf)).source?.id, child.id)
+
+    await db.table('video_remixes').insert({
+      id: randomUUID(),
+      requester_id: ownedVideo.userId,
+      source_video_id: child.id,
+      video_id: leaf.id,
+      idempotency_key: randomUUID(),
+      fingerprint: randomUUID(),
+      title: leaf.title,
+      start_ms: 0,
+      end_ms: 7000,
+      status: 'ready',
+      created_at: new Date(),
+      updated_at: new Date(),
+    })
+    await child.delete()
+    const orphan = await read(member, leaf)
+    assert.isNull(orphan.source)
+    assert.isTrue(orphan.versions[0].isRemix)
+    assert.notInclude(JSON.stringify(orphan), child.id)
+    await root.merge({ remixedFromVideoId: sibling.id }).save()
+    const cycle = await read(member, root)
+    assert.sameMembers(
+      cycle.versions.map((v) => v.id),
+      [root.id, sibling.id]
+    )
+    assert.isNull(cycle.versions[0].parentId)
+  })
 })

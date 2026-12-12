@@ -9,6 +9,7 @@ import Video from '#models/video'
 import env from '#start/env'
 import { VIDEO_TERRITORY_IDS } from '../../shared/video_territories.js'
 import { canViewVideo } from '#services/video_access'
+import { videoLineage } from '#services/video_lineage'
 import { videoAssetUrl } from '#utils/url_helper'
 
 const detailsValidator = vine.compile(
@@ -39,7 +40,10 @@ async function details(video: Video, userId: string) {
         .orderBy('name')
     : []
 
-  const original = video.remixedFromVideoId ? await Video.find(video.remixedFromVideoId) : null
+  const versions = await videoLineage(video, userId)
+  const current = versions.find(({ id }) => id === video.id)
+  if (!current) return null
+  const parent = versions.find(({ id }) => id === current.parentId)
 
   const categoryIds = video.categories.map((category) => category.id)
   const related =
@@ -47,7 +51,10 @@ async function details(video: Video, userId: string) {
       ? await Video.query({ client: video.$trx })
           .select('id', 'title')
           .where('is_published', true)
-          .whereNot('id', video.id)
+          .whereNotIn(
+            'id',
+            versions.map(({ id }) => id)
+          )
           .where((query) => {
             if (categoryIds.length)
               query.whereIn('id', (builder) => {
@@ -79,12 +86,13 @@ async function details(video: Video, userId: string) {
       region: video.region,
       createdAt: video.createdAt.toISO(),
     },
-    saved: !!(await (video.$trx ?? db).from('saved_videos').where({ user_id: userId, video_id: video.id }).first()),
+    saved: !!(await (video.$trx ?? db)
+      .from('saved_videos')
+      .where({ user_id: userId, video_id: video.id })
+      .first()),
     related: related.map(({ id, title }) => ({ id, title })),
-    source:
-      original && canViewVideo(original, userId)
-        ? { id: original.id, title: original.title }
-        : null,
+    source: parent ? { id: parent.id, title: parent.title } : null,
+    versions,
     id: video.id,
     title: video.title,
     region: video.region,
@@ -102,13 +110,16 @@ async function details(video: Video, userId: string) {
 
 export default class VideoDetailsController {
   async show({ params, response, auth }: HttpContext) {
+    response.header('Cache-Control', 'private, no-store')
     const userId = auth.user!.id
     const video = await Video.find(params.id)
     if (!video || !canViewVideo(video, userId)) return response.notFound()
-    return response.ok(await details(video, userId))
+    const result = await details(video, userId)
+    return result ? response.ok(result) : response.notFound()
   }
 
   async update({ params, response, auth, request }: HttpContext) {
+    response.header('Cache-Control', 'private, no-store')
     const userId = auth.user!.id
     return db.transaction(async (trx) => {
       const video = await Video.query({ client: trx }).where('id', params.id).forUpdate().first()
@@ -218,7 +229,8 @@ export default class VideoDetailsController {
       // Touch updated_at even when only a relationship changed.
       video.updatedAt = DateTime.now()
       await video.save()
-      return response.ok(await details(video, userId))
+      const result = await details(video, userId)
+      return result ? response.ok(result) : response.notFound()
     })
   }
 }
