@@ -63,7 +63,7 @@ interface VideoModalProps {
   onPersonClick?: (person: Person) => void
   onDetailsChange?: (
     details: VideoDetails,
-    media?: Pick<Video, 'thumbnailPath' | 'durationSeconds'>
+    media?: Pick<Video, 'filePath' | 'thumbnailPath' | 'durationSeconds'>
   ) => void
   onRemixOpen?: () => void
 }
@@ -276,7 +276,7 @@ function VideoViewer({
   const playButton = useRef<HTMLButtonElement>(null)
   const remixButton = useRef<HTMLButtonElement>(null)
   const rail = useRef<HTMLElement>(null)
-  const [editedMediaVersion, setEditedMediaVersion] = useState<string>()
+  const [hasEditedMedia, setHasEditedMedia] = useState(false)
   const [savingVideo, setSavingVideo] = useState(false)
   const [videoSaved, setVideoSaved] = useState(false)
   const editingMedia = panel === 'remix' || panel === 'edit-video'
@@ -315,7 +315,7 @@ function VideoViewer({
       const updated = await fetchDetails(video.id, signal)
       if (signal.aborted) return
       setDetails(updated)
-      setEditedMediaVersion(updated.mediaVersion)
+      setHasEditedMedia(true)
       setSavingVideo(false)
       setVideoSaved(true)
       setPanel('edit')
@@ -323,13 +323,8 @@ function VideoViewer({
         if (rail.current) rail.current.scrollTop = 0
         rail.current?.focus({ preventScroll: true })
       })
-      const { thumbnailPath, durationSeconds } = updated.video
-      onDetailsChange?.(updated, {
-        durationSeconds,
-        thumbnailPath: thumbnailPath
-          ? thumbnailPath + '?v=' + encodeURIComponent(updated.mediaVersion)
-          : null,
-      })
+      const { filePath, thumbnailPath, durationSeconds } = updated.video
+      onDetailsChange?.(updated, { filePath, thumbnailPath, durationSeconds })
     },
     [video.id, onDetailsChange]
   )
@@ -528,15 +523,15 @@ function VideoViewer({
         data-collapsed={collapsed || undefined}
       >
         <VideoPlayer
-          key={editedMediaVersion}
-          videoId={video.id}
+          key={selected.filePath}
+          src={selected.filePath}
           player={player}
           playButton={playButton}
           editing={editingMedia}
           muted={muted}
           onMute={onMute}
-          startMs={editedMediaVersion ? null : startMs}
-          autoPlay={!editedMediaVersion && !openVersions}
+          startMs={hasEditedMedia ? null : startMs}
+          autoPlay={!hasEditedMedia && !openVersions}
           onSwipe={step}
           onView={() => {
             if (!owner)

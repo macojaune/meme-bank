@@ -764,7 +764,11 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     const details = async (session: Session) => {
       const response = await session.request(url + '/details')
       if (!response.ok) throw new Error('Edit details HTTP ' + response.status)
-      return (await response.json()) as { canEditVideo: boolean; mediaVersion: string }
+      return (await response.json()) as {
+        canEditVideo: boolean
+        mediaVersion: string
+        video: { filePath: string; thumbnailPath: string }
+      }
     }
     return { author, video, url, details }
   }
@@ -852,6 +856,9 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     assert.equal(stale.status, 409)
     const current = await details(author)
     assert.notEqual(current.mediaVersion, original.mediaVersion)
+    assert.equal(original.video.filePath, url + '/media')
+    assert.equal(current.video.filePath, url + '/media?v=' + current.mediaVersion)
+    assert.equal(current.video.thumbnailPath, url + '/thumbnail?v=' + current.mediaVersion)
     assert.deepEqual(await inventory(), initial)
     const descendant = await Video.findOrFail(child.videoId!)
     assert.equal(descendant.remixedFromVideoId, video.id)
@@ -875,7 +882,7 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     assert.isTrue(saved.isPublished)
     assert.equal(saved.likeCount, 7)
     assert.equal(saved.viewCount, 42)
-    const media = await memberSession.request(url + '/media')
+    const media = await memberSession.request(current.video.filePath)
     assert.equal(media.status, 200)
     const bytes = Buffer.from(await media.arrayBuffer())
     const { streams } = await inspectStreams(bytes, join(fixtureDir, id + '.mp4'))
@@ -884,7 +891,7 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     assert.closeTo(Number(stream.duration), 2.4, 0.05)
     assert.closeTo(colors(bytes).indexOf('blue'), 20, 1)
     // The chosen frame is red; the midpoint of the new clip is blue.
-    const cover = await memberSession.request(url + '/thumbnail')
+    const cover = await memberSession.request(current.video.thumbnailPath)
     assert.equal(cover.status, 200)
     assert.deepEqual(colors(Buffer.from(await cover.arrayBuffer())), ['red'])
   }).timeout(60_000)
