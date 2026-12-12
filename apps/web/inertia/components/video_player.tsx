@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Maximize, Pause, Play, Repeat, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 
 interface VideoPlayerProps {
-  videoId: string
+  src: string
   player: RefObject<HTMLVideoElement | null>
   playButton: RefObject<HTMLButtonElement | null>
   editing: boolean
@@ -30,7 +30,7 @@ function readLoop() {
 }
 
 export default function VideoPlayer({
-  videoId,
+  src,
   player,
   playButton,
   editing,
@@ -98,7 +98,7 @@ export default function VideoPlayer({
     <div className="relative min-h-0 min-w-0 overflow-hidden bg-black text-white">
       <video
         ref={player}
-        src={`/api/v1/videos/${videoId}/media`}
+        src={src}
         preload="metadata"
         playsInline
         muted={muted}
