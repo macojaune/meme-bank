@@ -66,7 +66,6 @@ export default function VideoRemixEditor({
   player,
   opening,
   onOpenVideo,
-  onClose,
 }: {
   videoId: string
   title: string
@@ -196,22 +195,13 @@ export default function VideoRemixEditor({
       aria-label="Créer un remix"
       onSubmit={create}
     >
-      <div className="flex items-center justify-between gap-2">
-        <h3
-          ref={heading}
-          tabIndex={-1}
-          className="scroll-mt-3 text-xl font-black uppercase tracking-tight outline-none"
-        >
-          Créer un remix
-        </h3>
-        <button
-          type="button"
-          onClick={onClose}
-          className="py-2 text-xs font-bold underline underline-offset-2"
-        >
-          Retour au lecteur
-        </button>
-      </div>
+      <h3
+        ref={heading}
+        tabIndex={-1}
+        className="scroll-mt-3 text-xl font-black uppercase tracking-tight outline-none"
+      >
+        Créer un remix
+      </h3>
       {!job && (
         <fieldset disabled={submitting} className="min-w-0 space-y-3">
           {mediaError ? (

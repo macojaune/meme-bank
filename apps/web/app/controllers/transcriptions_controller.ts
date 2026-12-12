@@ -8,7 +8,7 @@ import { recordCorrectionForDigest } from '#services/correction_digest'
 import { canViewVideo } from '#services/video_access'
 import Video from '#models/video'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
-import { timedSegments } from '../../shared/remix_timeline.js'
+import { excerptTranscript } from '#services/remix_transcription'
 import TranscriptionCorrected from '#events/transcription_corrected'
 
 export default class TranscriptionsController {
@@ -37,13 +37,10 @@ export default class TranscriptionsController {
           id: transcription.id,
           text: transcription.transcriptionText,
           segments:
-            transcription.status === TranscriptionStatus.FAILED
+            transcription.status === TranscriptionStatus.FAILED ||
+            transcription.transcriptionText.startsWith('[Transcription placeholder')
               ? []
-              : timedSegments(
-                  transcription.segments,
-                  transcription.transcriptionText,
-                  transcription.confidence
-                ),
+              : (excerptTranscript(transcription, 0, Number.MAX_SAFE_INTEGER)?.segments ?? []),
           language: transcription.language,
           status: transcription.status,
           confidence: transcription.confidence,

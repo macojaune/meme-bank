@@ -161,8 +161,9 @@ export function useRemixPlayer(player: RefObject<HTMLVideoElement | null>, video
       video.removeEventListener('pause', paused)
       video.removeEventListener('ended', replay)
       video.pause()
-      video.controls = controls
-      video.loop = loop
+      // React may already have restored the viewer’s custom controls and loop.
+      if (controls) video.controls = true
+      if (loop) video.loop = true
       video.playbackRate = playbackRate
       if (video.readyState >= HTMLMediaElement.HAVE_METADATA) video.currentTime = currentTime
     }

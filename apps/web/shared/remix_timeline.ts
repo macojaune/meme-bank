@@ -41,39 +41,3 @@ export function nextBoundary(frames: number[], time: number, direction: number, 
   }
   return direction > 0 ? (frames[low] ?? duration) : (frames[low - 1] ?? 0)
 }
-
-// Never infer timing from untimed words or expose stale text from an earlier revision.
-export function timedSegments(
-  segments: (Segment & { confidence?: number })[] | null,
-  transcript: string,
-  confidence?: number | null
-): Segment[] {
-  const reliable = (score?: number | null) =>
-    score === undefined || score === null || (Number.isFinite(score) && score >= 0.5 && score <= 1)
-  if (
-    !Array.isArray(segments) ||
-    !transcript ||
-    !reliable(confidence) ||
-    transcript.startsWith('[Transcription placeholder')
-  )
-    return []
-  const normalize = (text: string) => text.trim().replace(/\s+/gu, ' ').normalize('NFC')
-  const valid: Segment[] = []
-  let previousEnd = 0
-  for (const segment of segments) {
-    if (!segment || typeof segment.text !== 'string' || !reliable(segment.confidence)) return []
-    const { start, end } = segment
-    const text = normalize(segment.text)
-    if (
-      !text ||
-      !Number.isFinite(start) ||
-      !Number.isFinite(end) ||
-      start < previousEnd ||
-      end <= start
-    )
-      return []
-    valid.push({ start, end, text })
-    previousEnd = end
-  }
-  return valid.map((segment) => segment.text).join(' ') === normalize(transcript) ? valid : []
-}

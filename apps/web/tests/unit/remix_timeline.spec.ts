@@ -1,11 +1,5 @@
 import { test } from '@japa/runner'
-import {
-  clipError,
-  initialBounds,
-  moveHandle,
-  nextBoundary,
-  timedSegments,
-} from '../../shared/remix_timeline.js'
+import { clipError, initialBounds, moveHandle, nextBoundary } from '../../shared/remix_timeline.js'
 
 test.group('Remix timeline', () => {
   test('opens at the current position, including the last tenth of a second', ({ assert }) => {
@@ -33,18 +27,5 @@ test.group('Remix timeline', () => {
     assert.equal(nextBoundary(times, 75, -1, 150), 33)
     assert.equal(nextBoundary(times, 120, 1, 150), 150)
     assert.equal(nextBoundary([], 120, -1, 150), 119)
-  })
-
-  test('discards absent, invalid, stale and placeholder timings', ({ assert }) => {
-    const valid = { start: 1.2, end: 1.73, text: 'Bonjou' }
-    assert.deepEqual(timedSegments([valid], 'Bonjou'), [valid])
-    assert.deepEqual(timedSegments([valid], 'Bonjou tout moun'), [])
-    assert.deepEqual(timedSegments([valid], 'Bonjou', 0.2), [])
-    assert.deepEqual(timedSegments([{ ...valid, confidence: 0.1 }], 'Bonjou'), [])
-    assert.deepEqual(timedSegments([valid, valid], 'Bonjou Bonjou'), [])
-    assert.deepEqual(timedSegments([{ ...valid, end: Number.NaN }], 'Bonjou'), [])
-    assert.deepEqual(timedSegments([{ ...valid, start: -1 }], 'Bonjou'), [])
-    assert.deepEqual(timedSegments([valid], '[Transcription placeholder for: Bonjou]'), [])
-    assert.deepEqual(timedSegments(null, 'Bonjou'), [])
   })
 })

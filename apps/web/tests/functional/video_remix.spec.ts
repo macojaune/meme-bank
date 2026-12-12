@@ -14,6 +14,7 @@ import User from '#models/user'
 import Video from '#models/video'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
 import { videoDisk } from '#services/video_storage'
+import { completeVideoMedia } from '#services/video_metadata'
 import MemePreviewSeeder from '#database/seeders/meme_preview_seeder'
 import RemixSeeder from '#database/seeders/remix_seeder'
 
@@ -296,6 +297,35 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     assert.equal(reversedBounds.status, 422)
     assert.equal(tooLong.status, 422)
     assert.lengthOf(await db.from('video_remixes'), 0)
+  })
+
+  test('returns only aligned, reliable timestamps for an accessible video', async ({ assert }) => {
+    const path = '/api/v1/videos/' + source.id + '/transcription'
+    const read = async () => {
+      const result = await memberSession.request(path)
+      assert.equal(result.status, 200)
+      return ((await result.json()) as { data: { segments: unknown[] } }).data.segments
+    }
+    const query = () => db.from('video_transcriptions').where('video_id', source.id)
+    const first = { start: 0.35, end: 1.19, text: 'Première' }
+    const second = { start: 2.35, end: 3.27, text: 'puis deuxième réplique.' }
+    assert.deepEqual(await read(), [])
+    for (const invalid of [
+      'historique',
+      [first],
+      [first, { ...second, start: 0.5 }],
+      [first, { ...second, confidence: 0.2 }],
+      [first, { ...second, end: null }],
+    ]) {
+      await query().update({ segments_json: JSON.stringify(invalid) })
+      assert.deepEqual(await read(), [])
+    }
+    await query().update({ segments_json: JSON.stringify([first, second]) })
+    assert.deepEqual(await read(), [first, second])
+    const denied = await memberSession.request(
+      '/api/v1/videos/' + privateSource.id + '/transcription'
+    )
+    assert.equal(denied.status, 404)
   })
 
   test('creates two distinct private clips then lets only their owner publish', async ({
@@ -667,6 +697,33 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
       assert.deepEqual([...new Set(colors(bytes))], ['blue'])
     }
   }).timeout(120_000)
+
+  test('uses the absolute cover time on the cropped private clip', async ({ assert }) => {
+    // At 1.7s the source is red. Both the clip midpoint and 1.7s into the clip are blue.
+    const response = await ownerSession.submit(privateSource, {
+      title: 'Couverture rouge',
+      startMs: 1000,
+      endMs: 3600,
+      coverMs: 1700,
+      crop: {
+        format: '1:1',
+        sourceWidth: 160,
+        sourceHeight: 120,
+        x: 10,
+        y: 12,
+        width: 80,
+        height: 80,
+      },
+    })
+    assert.equal(response.status, 202)
+    const ready = await waitFor(((await response.json()) as Remix).id, 'ready', ownerSession)
+    const clip = await Video.findOrFail(ready.videoId!)
+    await completeVideoMedia(clip, { thumbnail: true, duration: false })
+    await clip.refresh()
+    assert.isFalse(clip.isPublished)
+    const thumbnail = await videoDisk(true).getBytes(clip.thumbnailPath!)
+    assert.deepEqual(colors(Buffer.from(thumbnail)), ['red'])
+  }).timeout(30_000)
 
   test('seeds the same private cropped example once', async ({ assert }) => {
     await new MemePreviewSeeder(db.connection()).run()
