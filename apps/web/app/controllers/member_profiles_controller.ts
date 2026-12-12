@@ -25,7 +25,12 @@ export default class MemberProfilesController {
     if (!own) videos.where('is_published', true)
     const [profile, totals, uploads, relationship] = await Promise.all([
       UserProfile.findBy('userId', member.id),
-      videos.clone().sum('view_count as views').sum('like_count as likes').first(),
+      videos
+        .clone()
+        .pojo<{ views: string | null; likes: string | null }>()
+        .sum('view_count as views')
+        .sum('like_count as likes')
+        .first(),
       videos.orderBy('created_at', 'desc').orderBy('id', 'desc').paginate(page, 20),
       own
         ? null
@@ -45,8 +50,8 @@ export default class MemberProfilesController {
       following: relationship ? (relationship.isApproved ? 'approved' : 'pending') : null,
       stats: {
         videos: uploads.total,
-        views: Number(totals?.$extras.views ?? 0),
-        likes: Number(totals?.$extras.likes ?? 0),
+        views: Number(totals?.views ?? 0),
+        likes: Number(totals?.likes ?? 0),
       },
       videos: uploads.all().map((v) => ({
         id: v.id,

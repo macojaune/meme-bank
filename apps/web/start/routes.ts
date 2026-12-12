@@ -9,7 +9,6 @@
 
 import { publicHome, publicHost } from '../shared/public_site.js'
 import { middleware } from '#start/kernel'
-import { processingStage } from '../shared/video_processing.js'
 import { canViewVideo } from '#services/video_access'
 import { homePreview } from '#services/home_preview'
 import { videoAssetBytes } from '#services/video_storage'
@@ -272,7 +271,7 @@ router
     router.get('/moderation', '#controllers/video_reports_controller.index')
     router.patch('/moderation/:id', '#controllers/video_reports_controller.review').where('id', router.matchers.uuid())
 
-    // Dashboard - with user stats
+    // Personal playlists
     router.group(() => {
       router.get('/', '#controllers/playlists_controller.index')
       router.post('/', '#controllers/playlists_controller.store')
@@ -295,103 +294,11 @@ router
     router.patch('/profile', '#controllers/member_profiles_controller.update')
     router.get('/members/:id', '#controllers/member_profiles_controller.show').where('id', router.matchers.uuid())
 
-    router.get('/dashboard', async ({ inertia, auth }) => {
-      const { default: Video } = await import('#models/video')
-      const { default: Like } = await import('#models/like')
-      const { videoAssetUrl } = await import('#utils/url_helper')
-
-      // Get user's videos count
-      const videoCount = await Video.query().where('user_id', auth.user!.id).count('* as total')
-
-      // Get total views and likes for user's videos using raw query for proper aggregation
-      const { default: db } = await import('@adonisjs/lucid/services/db')
-      const statsResult = await db
-        .from('videos')
-        .where('user_id', auth.user!.id)
-        .sum('view_count as totalViews')
-        .sum('like_count as totalLikes')
-        .first()
-
-      // Get user's videos (both published and pending)
-      const userVideos = await Video.query()
-        .where('user_id', auth.user!.id)
-        .orderBy('created_at', 'desc')
-        .preload('transcriptions', (q) => {
-          q.where('is_current', true)
-        })
-        .preload('persons')
-
-      // Get user's liked videos
-      const likedVideos = await Like.query()
-        .where('user_id', auth.user!.id)
-        .preload('video', (q) => {
-          q.where('is_published', true)
-        })
-
-      const likedVideosData = likedVideos
-        .filter((l) => l.video)
-        .map((l) => {
-          const v = l.video!
-          return {
-            id: v.id,
-            title: v.title,
-            description: v.description,
-            filePath: videoAssetUrl(v, 'media'),
-            thumbnailPath: videoAssetUrl(v, 'thumbnail'),
-            durationSeconds: v.durationSeconds,
-            isPublished: v.isPublished,
-            region: v.region,
-            viewCount: v.viewCount,
-            likeCount: v.likeCount,
-            createdAt: v.createdAt,
-            userId: v.userId,
-          }
-        })
-
-      return inertia.render('dashboard', {
-        stats: {
-          videos: Number(videoCount[0].$extras.total) || 0,
-          views: Number(statsResult?.totalViews) || 0,
-          likes: Number(statsResult?.totalLikes) || 0,
-          points: auth.user!.totalPoints || 0,
-        },
-        videos: userVideos.map((v) => ({
-          id: v.id,
-          title: v.title,
-          description: v.description,
-          filePath: videoAssetUrl(v, 'media'),
-          durationSeconds: v.durationSeconds,
-          thumbnailPath: videoAssetUrl(v, 'thumbnail'),
-          isPublished: v.isPublished,
-          region: v.region,
-          viewCount: v.viewCount,
-          likeCount: v.likeCount,
-          createdAt: v.createdAt,
-          userId: v.userId,
-          persons: v.persons.map((p) => ({ id: p.id, name: p.name })),
-          transcription: v.transcriptions[0]?.transcriptionText || null,
-          processingStage: processingStage(v.skipAutoTranscription, v.transcriptions[0]?.status ?? null, !!v.thumbnailPath),
-        })),
-        likedVideos: likedVideosData.map((v) => ({
-          id: v.id,
-          title: v.title,
-          description: v.description,
-          filePath: v.filePath,
-          thumbnailPath: v.thumbnailPath,
-          durationSeconds: v.durationSeconds,
-          isPublished: v.isPublished,
-          region: v.region,
-          viewCount: v.viewCount,
-          likeCount: v.likeCount,
-          createdAt: v.createdAt,
-          userId: v.userId,
-          persons: [],
-        })),
-      })
-    })
+    router.get('/dashboard', '#controllers/collection_controller.index')
 
     // Gallery - with video data (published + user's pending videos)
-    router.get('/gallery', async ({ inertia, auth, session }) => {
+    router.get('/gallery', async ({ inertia, auth, session, response }) => {
+      response.header('Cache-Control', 'private, no-store')
       const { default: Video } = await import('#models/video')
       const { default: Like } = await import('#models/like')
       const { videoAssetUrl } = await import('#utils/url_helper')
@@ -404,13 +311,13 @@ router
         .orderBy('created_at', 'desc')
         .paginate(1, 20)
 
-      // Get user's likes for these videos
-      const videoIds = videos.all().map((v) => v.id)
+      // Later searches and pages can show different videos from the initial selection.
       const userLikes = await Like.query()
         .where('user_id', auth.user!.id)
-        .whereIn('video_id', videoIds)
-
-      const likedVideoIds = new Set(userLikes.map((l) => l.videoId))
+        .whereHas('video', (q) => {
+          q.where((visible) => visible.where('is_published', true).orWhere('user_id', auth.user!.id))
+        })
+        .select('video_id')
 
       // Transform URLs from internal (minio:9000) to public (localhost:9000)
       const transformedVideos = videos.all().map((video) => ({
@@ -427,11 +334,12 @@ router
           data: transformedVideos,
         },
         userId: auth.user!.id,
-        likedVideoIds: Array.from(likedVideoIds),
+        likedVideoIds: userLikes.map((like) => like.videoId),
         auth: {
           user: {
             id: auth.user!.id,
             fullName: auth.user!.fullName,
+            canReviewReports: auth.user!.canReviewReports,
           },
           isLoggedIn: true,
         },

@@ -131,7 +131,7 @@ test.group('Password reset via HTTP', (group) => {
     const oldLogin = await request('/login', { email, password: previousPassword })
     const newLogin = await request('/login', { email, password: newPassword })
     assert.equal(oldLogin.headers.get('location'), '/login?error=invalid')
-    assert.equal(newLogin.headers.get('location'), '/dashboard')
+    assert.equal(newLogin.headers.get('location'), '/gallery')
 
     user.resetToken = createHash('sha256').update(token).digest('hex')
     user.resetTokenExpiresAt = DateTime.now().minus({ minutes: 1 })

@@ -20,7 +20,7 @@ export default function RaycastAccess() {
   }
 
   return (
-    <div className="mx-auto mt-4 max-w-md">
+    <div className="mt-4 max-w-md">
       {token ? (
         <div className="text-sm">
           Copie ce jeton de lecture dans les préférences de MemeBank sur Raycast. Il expire dans 30
@@ -50,7 +50,7 @@ export default function RaycastAccess() {
           </button>
         </div>
       ) : (
-        <button type="button" className="font-bold underline" onClick={connect} disabled={busy}>
+        <button type="button" className="member-action" onClick={connect} disabled={busy}>
           {busy ? 'Création du jeton…' : 'Connecter Raycast'}
         </button>
       )}

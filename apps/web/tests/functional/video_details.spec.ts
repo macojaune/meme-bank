@@ -62,7 +62,7 @@ class Session {
   async login(user: User) {
     await this.request('/login')
     const response = await this.request('/login', 'POST', { email: user.email, password })
-    if (response.headers.get('location') !== '/dashboard') throw new Error('Fixture login failed')
+    if (response.headers.get('location') !== '/gallery') throw new Error('Fixture login failed')
   }
 }
 
@@ -592,6 +592,81 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     const removed=await member.request(endpoint,'POST',{})
     assert.deepEqual(await removed.json(),{success:true,isLiked:false,likeCount:before+1})
     await owner.request(endpoint,'POST',{})
+  })
+
+  test('collection isolates drafts, remix identity and favorites from watch-later entries', async ({
+    assert,
+  }) => {
+    const creator = await User.create({ email: randomUUID() + '@example.invalid', password })
+    const viewer = await User.create({ email: randomUUID() + '@example.invalid', password })
+    const mine = new Session()
+    const other = new Session()
+    await mine.login(creator)
+    await other.login(viewer)
+    const collection = async (session: Session) => {
+      const response = await session.request('/dashboard', 'GET', undefined, true, true)
+      assert.equal(response.status, 200)
+      assert.include(response.headers.get('cache-control') ?? '', 'no-store')
+      return (
+        (await response.json()) as {
+          props: {
+            videos: { id: string; isRemix: boolean; isPublished: boolean }[]
+            likedVideos: { id: string }[]
+            stats: { videos: number }
+          }
+        }
+      ).props
+    }
+    assert.equal((await new Session().request('/dashboard')).headers.get('location'), '/login')
+    assert.isEmpty((await collection(mine)).videos)
+    const common = {
+      userId: creator.id,
+      filePath: 'videos/fixture.mp4',
+      uploadDate: DateTime.now(),
+      skipAutoTranscription: true,
+    }
+    const original = await Video.create({ ...common, title: 'Source', isPublished: true })
+    const remix = await Video.create({
+      ...common,
+      title: 'Remix privé',
+      isPublished: false,
+      remixedFromVideoId: original.id,
+      viewCount: 3,
+      likeCount: 1,
+    })
+    const list = await collection(mine)
+    assert.equal(list.stats.videos, 2)
+    const profile = await mine.request('/profile', 'GET', undefined, true, true)
+    assert.deepEqual(((await profile.json()) as { props: { stats: object } }).props.stats, {
+      videos: 2,
+      views: 3,
+      likes: 1,
+    })
+    const visible = await other.request('/members/' + creator.id, 'GET', undefined, true, true)
+    assert.deepEqual(((await visible.json()) as { props: { stats: object } }).props.stats, {
+      videos: 1,
+      views: 0,
+      likes: 0,
+    })
+    assert.isTrue(list.videos.find((video) => video.id === remix.id)?.isRemix)
+    assert.isFalse(list.videos.find((video) => video.id === original.id)?.isRemix)
+    assert.notProperty(list.videos[0], 'remixedFromVideoId')
+    assert.isEmpty((await collection(other)).videos)
+    const endpoint = '/api/v1/videos/' + original.id
+    assert.equal((await other.request(endpoint + '/bookmark', 'PUT', {})).status, 200)
+    assert.isEmpty((await collection(other)).likedVideos)
+    assert.equal((await other.request(endpoint + '/like', 'POST', {})).status, 200)
+    assert.deepEqual(
+      (await collection(other)).likedVideos.map((video) => video.id),
+      [original.id]
+    )
+    assert.isEmpty((await collection(mine)).likedVideos)
+    await original.merge({ isPublished: false }).save()
+    assert.isEmpty((await collection(other)).likedVideos)
+    assert.equal((await other.request(endpoint + '/details')).status, 404)
+    const gallery = await other.request('/gallery', 'GET', undefined, true, true)
+    assert.equal(gallery.status, 200)
+    assert.notInclude(await gallery.text(), original.id)
   })
 
   test('member activity notifies its recipient once and keeps the two correction channels independent', async ({

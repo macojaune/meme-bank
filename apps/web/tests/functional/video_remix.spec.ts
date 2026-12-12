@@ -71,7 +71,7 @@ class Session {
       method: 'POST',
       payload: { email: user.email, password },
     })
-    if (response.headers.get('location') !== '/dashboard') throw new Error('Fixture login failed')
+    if (response.headers.get('location') !== '/gallery') throw new Error('Fixture login failed')
   }
 
   submit(source: Video, payload: object, key = randomUUID()) {

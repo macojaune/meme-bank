@@ -442,7 +442,7 @@ test.group('Beta invitations — isolated PostgreSQL and real HTTP', (group) => 
       passwordConfirmation: password,
     })
     assert.equal(validCsrf.status, 302)
-    assert.equal(validCsrf.headers.get('location'), '/dashboard')
+    assert.equal(validCsrf.headers.get('location'), '/gallery')
     const afterValidCsrf = await BetaInvitation.findOrFail(issued.id)
     assert.isNotNull(afterValidCsrf.redeemedAt)
     assert.isNotNull(await User.findBy('email', 'csrf@example.invalid'))
@@ -522,7 +522,7 @@ test.group('Beta invitations — isolated PostgreSQL and real HTTP', (group) => 
             representation.accept
           )
           assert.equal(retry.status, 302)
-          assert.equal(retry.headers.get('location'), '/dashboard')
+          assert.equal(retry.headers.get('location'), '/gallery')
           assert.isNotNull(await User.findBy('email', email))
           const invitationAfterRetry = await BetaInvitation.findOrFail(issued.id)
           assert.isNotNull(invitationAfterRetry.redeemedAt)
@@ -592,7 +592,7 @@ test.group('Beta invitations — isolated PostgreSQL and real HTTP', (group) => 
           representation.accept
         )
         assert.equal(retry.status, 302)
-        assert.equal(retry.headers.get('location'), '/dashboard')
+        assert.equal(retry.headers.get('location'), '/gallery')
         assert.isNotNull(await User.findBy('email', email))
         const invitationAfterRetry = await BetaInvitation.findOrFail(issued.id)
         assert.isNotNull(invitationAfterRetry.redeemedAt)
@@ -688,12 +688,12 @@ test.group('Beta invitations — isolated PostgreSQL and real HTTP', (group) => 
       passwordConfirmation: password,
     })
     assert.equal(accepted.status, 302)
-    assert.equal(accepted.headers.get('location'), '/dashboard')
+    assert.equal(accepted.headers.get('location'), '/gallery')
     assert.isNotNull(await User.findBy('email', 'http@example.invalid'))
     const invitation21 = await BetaInvitation.findOrFail(issued.id)
     assert.isNotNull(invitation21.redeemedAt)
     const response22 = await browser.request('/login')
-    assert.equal(response22.headers.get('location'), '/dashboard')
+    assert.equal(response22.headers.get('location'), '/gallery')
     const replay = new Browser()
     const exchange23 = await replay.invitation(issued.token)
     assert.equal(exchange23.status, 403)
@@ -712,9 +712,9 @@ test.group('Beta invitations — isolated PostgreSQL and real HTTP', (group) => 
       email: 'existing@example.invalid',
       password,
     })
-    assert.equal(loggedIn.headers.get('location'), '/dashboard')
+    assert.equal(loggedIn.headers.get('location'), '/gallery')
     const response25 = await browser.request('/login')
-    assert.equal(response25.headers.get('location'), '/dashboard')
+    assert.equal(response25.headers.get('location'), '/gallery')
     assert.deepEqual(await db.from('users').where('id', preservedUser.id).first(), preservedUser)
   })
 

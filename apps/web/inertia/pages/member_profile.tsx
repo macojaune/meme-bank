@@ -1,4 +1,4 @@
-import ThemePreference from '../components/theme_preference'
+import Navigation from '../components/navigation'
 import { Head, Link, useForm } from '@inertiajs/react'
 import { useState } from 'react'
 import { Button } from '~/components/motion/button/base'
@@ -15,7 +15,7 @@ interface Props {
 }
 
 const buttonClass =
-  'h-auto rounded-none border-2 border-black bg-yellow-300 px-4 py-2 font-bold text-black hover:bg-yellow-400'
+  'h-auto rounded-none border-2 border-black bg-lemon px-4 py-2 font-bold text-black hover:bg-yellow-300'
 
 export default function MemberProfile({
   member,
@@ -31,21 +31,12 @@ export default function MemberProfile({
   const follow = useForm({})
   const path = own ? '/profile' : '/members/' + member.id
   return (
-    <>
+    <Navigation>
       <Head title={own ? 'Mon profil' : member.name} />
-      <main className="min-h-screen bg-[#fff8e7] p-4 text-black sm:p-8">
+      <main id="main-content" tabIndex={-1} className="p-4 text-black sm:p-8">
         <div className="mx-auto max-w-4xl space-y-6">
-          <nav
-            aria-label="Navigation du profil"
-            className="flex flex-wrap gap-5 font-bold underline"
-          >
-            <Link href="/dashboard">Mon compte</Link>
-            <Link href="/gallery">Galerie</Link>
-            {own && <Link href="/notifications">Notifications</Link>}
-            {own && <Link href="/settings">Paramètres du compte</Link>}
-          </nav>
-          <section className="space-y-4 border-4 border-black bg-white p-5 shadow-neo sm:p-8">
-            <h1 className="break-words text-3xl font-black uppercase sm:text-5xl">{member.name}</h1>
+          <section className="space-y-4 border-b-2 border-black pb-6">
+            <h1 className="member-title">{member.name}</h1>
             {member.bio && <p className="whitespace-pre-wrap break-words">{member.bio}</p>}
             <dl className="flex flex-wrap gap-6">
               {[
@@ -84,7 +75,11 @@ export default function MemberProfile({
                 </Button>
               )}
             </div>
-            {own && <ThemePreference />}
+            {own && (
+              <Link className="block font-bold underline" href="/settings">
+                Paramètres du compte
+              </Link>
+            )}
             {own && !editing && (
               <Button className={buttonClass} onClick={() => setEditing(true)}>
                 Modifier mon profil
@@ -123,7 +118,7 @@ export default function MemberProfile({
                     {error}
                   </p>
                 ))}
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-3">
                   <Button type="submit" className={buttonClass} disabled={form.processing}>
                     Enregistrer
                   </Button>
@@ -163,7 +158,7 @@ export default function MemberProfile({
                         loading="lazy"
                       />
                     )}
-                    <span className="break-words">
+                    <span className="min-w-0 break-words">
                       {video.title || 'Sans titre'}
                       {!video.published && <small className="block">Brouillon</small>}
                     </span>
@@ -172,7 +167,10 @@ export default function MemberProfile({
               ))}
             </ul>
             {lastPage > 1 && (
-              <nav aria-label="Pages des vidéos" className="flex gap-4 font-bold underline">
+              <nav
+                aria-label="Pages des vidéos"
+                className="flex flex-wrap gap-4 font-bold underline"
+              >
                 {page > 1 && <Link href={path + '?page=' + (page - 1)}>Page précédente</Link>}
                 {page < lastPage && <Link href={path + '?page=' + (page + 1)}>Page suivante</Link>}
               </nav>
@@ -180,6 +178,6 @@ export default function MemberProfile({
           </section>
         </div>
       </main>
-    </>
+    </Navigation>
   )
 }
