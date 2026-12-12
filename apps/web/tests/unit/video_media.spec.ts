@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { excerptTranscript } from '#services/remix_transcription'
 import { coverPosition } from '#services/video_metadata'
 import {
+  coversTimeline,
   extractSpeechAudio,
   extractThumbnail,
   thumbnailReadable,
@@ -25,6 +26,18 @@ const source = {
 }
 
 test.group('Remix transcript isolation', () => {
+  test('distinguishes container padding from a real one-millisecond cut', ({ assert }) => {
+    const video = { codec_type: 'video', start_time: '0', duration: '3.851000' }
+    const audio = { codec_type: 'audio', start_time: '0', duration: '3.924172' }
+    assert.isTrue(coversTimeline(3924, 3.925, [video, audio]))
+    assert.isTrue(coversTimeline(3925, 3.925, [video, audio]))
+    assert.isFalse(coversTimeline(3923, 3.925, [video, audio]))
+    assert.isFalse(coversTimeline(3924, 3.925, [video, { ...audio, duration: '3.925' }]))
+    assert.isFalse(coversTimeline(3924, 3.925, [video, { ...audio, duration: '3.924' }]))
+    assert.isFalse(coversTimeline(3924, 3.925, [video, { ...audio, duration: undefined }]))
+    assert.isFalse(coversTimeline(3924, 3.925, [video, { ...audio, start_time: '0.2' }]))
+  })
+
   test('keeps only fully selected segments and rebases twice', ({ assert }) => {
     const clip = excerptTranscript(source, 900, 2000)
     assert.deepEqual(clip, {

@@ -66,6 +66,35 @@ export async function videoDuration(path: string) {
   return duration
 }
 
+type Track = { codec_type: string; start_time?: string; duration?: string }
+
+// Some MP4 containers round their duration up to a whole millisecond. Accept a
+// shorter browser time only when all playable tracks prove the gap is padding.
+export function coversTimeline(endMs: number, container: number, streams: Track[]) {
+  if (!Number.isFinite(container) || container <= 0) return false
+  if (endMs === Math.round(container * 1000)) return true
+  const tracks = streams.filter((s) => s.codec_type === 'video' || s.codec_type === 'audio')
+  if (
+    !tracks.length ||
+    tracks.some((track) => Number(track.start_time) !== 0 || !(Number(track.duration) > 0))
+  )
+    return false
+  const last = Math.max(...tracks.map((track) => Number(track.duration)))
+  const paddingUs = Math.round((container - last) * 1_000_000)
+  return paddingUs >= 0 && paddingUs < 1000 && endMs === Math.round(last * 1000)
+}
+
+export async function reachesSourceEnd(path: string, endMs: number) {
+  const output = await probe(path, [
+    '-show_entries',
+    'format=duration:stream=codec_type,start_time,duration',
+    '-of',
+    'json',
+  ])
+  const { format, streams } = JSON.parse(output)
+  return coversTimeline(endMs, Number(format?.duration), streams ?? [])
+}
+
 // A chosen cover is a position on the rendered clip. Seek to the frame actually
 // displayed there, including the last frame when the end falls between frames.
 async function coverFrame(path: string, seconds: number) {
