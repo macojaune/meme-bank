@@ -160,15 +160,15 @@ export default function Timeline({
     >
       <div className="flex items-center justify-between">
         <h4 className="font-black">Découper</h4>
-        <output className="bg-[#95edf1] px-2 py-1 text-xs font-black">
+        <output className="bg-[#95edf1] text-[#131313] px-2 py-1 text-xs font-black">
           {timeLabel(endMs - startMs)}
         </output>
       </div>
-      <div ref={strip} className="relative mx-3 h-16 select-none">
+      <div ref={strip} className="relative mx-6 h-16 select-none">
         <Filmstrip src={src} duration={duration} />
         <div className="absolute inset-0 overflow-hidden">
           <div
-            className="absolute inset-y-0 border-y-[3px] border-yellow-300 shadow-[0_0_0_100vw_#0009]"
+            className="absolute inset-y-0 border-y-[3px] border-yellow-300! shadow-[0_0_0_100vw_#0009]"
             style={{ left: percent(startMs), right: percent(duration - endMs) }}
           />
           <div
@@ -248,7 +248,7 @@ export default function Timeline({
                 step={0.001}
                 min={0}
                 max={duration / 1000}
-                className="h-9 min-w-0 flex-1 appearance-none text-center text-sm font-bold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                className="h-9 min-w-0 flex-1 text-center text-sm font-bold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                 value={draft?.edge === edge ? draft.value : String(bounds[edge] / 1000)}
                 onChange={(e) => {
                   const value = e.currentTarget.value

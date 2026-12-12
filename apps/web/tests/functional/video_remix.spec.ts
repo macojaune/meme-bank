@@ -435,7 +435,8 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
       height: 60,
     }
     const selection = { title: 'Cadre privé', startMs: 200, endMs: 1500, coverMs: 200, crop }
-    assert.equal((await memberSession.submit(privateSource, selection)).status, 404)
+    const denied = await memberSession.submit(privateSource, selection)
+    assert.equal(denied.status, 404)
     for (const invalid of [
       { x: -1 },
       { y: 61 },
@@ -454,10 +455,8 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
       assert.equal(result.status, 422, JSON.stringify(invalid))
     }
     for (const coverMs of [199, 1500]) {
-      assert.equal(
-        (await ownerSession.submit(privateSource, { ...selection, coverMs })).status,
-        422
-      )
+      const response = await ownerSession.submit(privateSource, { ...selection, coverMs })
+      assert.equal(response.status, 422)
     }
     const response = await ownerSession.submit(privateSource, {
       ...selection,
@@ -545,10 +544,10 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
       width: 540,
       height: 960,
     }
-    const red = [255, 0, 0],
-      blue = [0, 0, 255],
-      green = [0, 255, 0],
-      yellow = [255, 255, 0]
+    const red = [255, 0, 0]
+    const blue = [0, 0, 255]
+    const green = [0, 255, 0]
+    const yellow = [255, 255, 0]
     let draft: Video | undefined
     for (const { path, crop, corners, startMs } of [
       { path: landscape, crop: horizontal, corners: [red, blue, green, yellow], startMs: 480 },
@@ -582,26 +581,27 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
       assert.equal(row.cover_ms, 800)
       const replay = await memberSession.submit(chartVideo, payload, key)
       assert.equal(((await replay.json()) as Remix).videoId, ready.videoId)
-      assert.equal(
-        (await memberSession.submit(chartVideo, { ...payload, coverMs: 801 }, key)).status,
-        409
+      const coverConflict = await memberSession.submit(
+        chartVideo,
+        { ...payload, coverMs: 801 },
+        key
       )
-      assert.equal(
-        (
-          await memberSession.submit(
-            chartVideo,
-            { ...payload, crop: { ...crop, x: crop.x + 2 } },
-            key
-          )
-        ).status,
-        409
+      const cropConflict = await memberSession.submit(
+        chartVideo,
+        { ...payload, crop: { ...crop, x: crop.x + 2 } },
+        key
       )
+      assert.equal(coverConflict.status, 409)
+      assert.equal(cropConflict.status, 409)
       draft = await Video.findOrFail(ready.videoId!)
       assert.isFalse(draft.isPublished)
       assert.equal(draft.remixedFromVideoId, chartVideo.id)
       const url = '/api/v1/videos/' + draft.id + '/media'
-      assert.equal((await ownerSession.request(url)).status, 404)
-      const rendered = Buffer.from(await (await memberSession.request(url)).arrayBuffer())
+      const denied = await ownerSession.request(url)
+      assert.equal(denied.status, 404)
+      const served = await memberSession.request(url)
+      assert.equal(served.status, 200)
+      const rendered = Buffer.from(await served.arrayBuffer())
       const downloaded = await memberSession.request('/videos/' + draft.id + '/download')
       assert.equal(downloaded.status, 200)
       assert.isTrue(rendered.equals(Buffer.from(await downloaded.arrayBuffer())))
@@ -685,6 +685,7 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     assert.equal(rows[0].status, 'ready', rows[0].error)
     const draft = await Video.findOrFail(rows[0].video_id)
     assert.isFalse(draft.isPublished)
-    assert.equal((await memberSession.request('/api/v1/videos/' + draft.id + '/media')).status, 404)
+    const denied = await memberSession.request('/api/v1/videos/' + draft.id + '/media')
+    assert.equal(denied.status, 404)
   }).timeout(30_000)
 })

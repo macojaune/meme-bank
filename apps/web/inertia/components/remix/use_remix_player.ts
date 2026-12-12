@@ -57,6 +57,7 @@ export function useRemixPlayer(player: RefObject<HTMLVideoElement | null>, video
     video.loop = false
     video.playbackRate = 1
     let frame: number | undefined
+    let boundary: ReturnType<typeof setTimeout> | undefined
     let initialized = false
 
     const initialize = () => {
@@ -86,15 +87,38 @@ export function useRemixPlayer(player: RefObject<HTMLVideoElement | null>, video
     }
     const stop = () => {
       preview.current = null
+      clearTimeout(boundary)
       cancelFrame()
       setPreviewing(false)
     }
     const update = () => {
       const interval = preview.current
-      if (interval && !video.seeking && video.currentTime * 1000 >= interval.endMs) {
+      // At natural EOF the browser queues timeupdate, pause and ended. Seeking
+      // in that timeupdate clears ended, making the queued pause look manual.
+      if (
+        interval &&
+        !video.paused &&
+        !video.seeking &&
+        video.currentTime * 1000 >= interval.endMs
+      ) {
         video.currentTime = interval.startMs / 1000
       }
       setPosition(Math.round(video.currentTime * 1000))
+    }
+    // Also guard the boundary between two frame callbacks and on browsers
+    // without requestVideoFrameCallback. Recheck the media clock after a stall.
+    const scheduleBoundary = () => {
+      clearTimeout(boundary)
+      if (!preview.current || video.paused || video.seeking) return
+      const remaining = preview.current.endMs - video.currentTime * 1000
+      boundary = setTimeout(
+        () => {
+          update()
+          if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA)
+            scheduleBoundary()
+        },
+        Math.max(4, remaining)
+      )
     }
     const watch = () => {
       cancelFrame()
@@ -117,6 +141,8 @@ export function useRemixPlayer(player: RefObject<HTMLVideoElement | null>, video
     video.addEventListener('error', error)
     video.addEventListener('timeupdate', update)
     video.addEventListener('play', watch)
+    video.addEventListener('playing', scheduleBoundary)
+    video.addEventListener('seeked', scheduleBoundary)
     video.addEventListener('pause', paused)
     video.addEventListener('ended', replay)
     if (video.error) error()
@@ -124,11 +150,14 @@ export function useRemixPlayer(player: RefObject<HTMLVideoElement | null>, video
 
     return () => {
       cancelFrame()
+      clearTimeout(boundary)
       preview.current = null
       video.removeEventListener('loadedmetadata', initialize)
       video.removeEventListener('error', error)
       video.removeEventListener('timeupdate', update)
       video.removeEventListener('play', watch)
+      video.removeEventListener('playing', scheduleBoundary)
+      video.removeEventListener('seeked', scheduleBoundary)
       video.removeEventListener('pause', paused)
       video.removeEventListener('ended', replay)
       video.pause()

@@ -37,13 +37,13 @@ test.group('Remix timeline', () => {
 
   test('discards absent, invalid, stale and placeholder timings', ({ assert }) => {
     const valid = { start: 1.2, end: 1.73, text: 'Bonjou' }
-    assert.deepEqual(
-      timedSegments(
-        [valid, { ...valid, text: 'Ancien' }, { ...valid, start: -1 }, { ...valid, end: NaN }],
-        'Bonjou !'
-      ),
-      [valid]
-    )
+    assert.deepEqual(timedSegments([valid], 'Bonjou'), [valid])
+    assert.deepEqual(timedSegments([valid], 'Bonjou tout moun'), [])
+    assert.deepEqual(timedSegments([valid], 'Bonjou', 0.2), [])
+    assert.deepEqual(timedSegments([{ ...valid, confidence: 0.1 }], 'Bonjou'), [])
+    assert.deepEqual(timedSegments([valid, valid], 'Bonjou Bonjou'), [])
+    assert.deepEqual(timedSegments([{ ...valid, end: Number.NaN }], 'Bonjou'), [])
+    assert.deepEqual(timedSegments([{ ...valid, start: -1 }], 'Bonjou'), [])
     assert.deepEqual(timedSegments([valid], '[Transcription placeholder for: Bonjou]'), [])
     assert.deepEqual(timedSegments(null, 'Bonjou'), [])
   })

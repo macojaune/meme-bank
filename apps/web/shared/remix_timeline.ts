@@ -43,31 +43,37 @@ export function nextBoundary(frames: number[], time: number, direction: number, 
 }
 
 // Never infer timing from untimed words or expose stale text from an earlier revision.
-export function timedSegments(segments: Segment[] | null, transcript: string): Segment[] {
+export function timedSegments(
+  segments: (Segment & { confidence?: number })[] | null,
+  transcript: string,
+  confidence?: number | null
+): Segment[] {
+  const reliable = (score?: number | null) =>
+    score === undefined || score === null || (Number.isFinite(score) && score >= 0.5 && score <= 1)
   if (
     !Array.isArray(segments) ||
     !transcript ||
+    !reliable(confidence) ||
     transcript.startsWith('[Transcription placeholder')
   )
     return []
   const normalize = (text: string) => text.trim().replace(/\s+/gu, ' ').normalize('NFC')
-  const current = normalize(transcript)
   const valid: Segment[] = []
+  let previousEnd = 0
   for (const segment of segments) {
-    if (!segment || typeof segment.text !== 'string') continue
+    if (!segment || typeof segment.text !== 'string' || !reliable(segment.confidence)) return []
     const { start, end } = segment
     const text = normalize(segment.text)
     if (
       !text ||
-      !current.includes(text) ||
       !Number.isFinite(start) ||
       !Number.isFinite(end) ||
-      start < 0 ||
-      end <= start ||
-      start < (valid.at(-1)?.start ?? 0)
+      start < previousEnd ||
+      end <= start
     )
-      continue
+      return []
     valid.push({ start, end, text })
+    previousEnd = end
   }
-  return valid
+  return valid.map((segment) => segment.text).join(' ') === normalize(transcript) ? valid : []
 }

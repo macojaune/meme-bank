@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Button } from '~/components/motion/button/base'
 import { Input } from '~/components/motion/input'
 
 import { router } from '@inertiajs/react'
 import { Pause, Repeat2 } from 'lucide-react'
-import Timeline from './remix/timeline'
+import Timeline, { timeLabel } from './remix/timeline'
+import CropEditor from './remix/crop_editor'
+import { originalCrop } from './remix/crop_geometry'
+import { validCrop, type Crop } from '../../shared/remix_crop'
+import { clamp, nextBoundary } from '../../shared/remix_timeline'
 import { useRemixPlayer } from './remix/use_remix_player'
 
 const buttonClass =
@@ -52,7 +56,7 @@ function creationError(status: number) {
   if (status === 401 || status === 419) return 'Ta session a expiré. Reconnecte-toi pour continuer.'
   if (status === 403 || status === 404)
     return 'Cette vidéo n’est plus disponible pour créer un extrait.'
-  if (status === 422) return 'Vérifie le titre et les bornes de l’extrait.'
+  if (status === 422) return 'Vérifie le titre, le passage, le cadre et la couverture.'
   return 'Impossible de lancer la création. Réessaie dans un instant.'
 }
 
@@ -75,6 +79,10 @@ export default function VideoRemixEditor({
   const { media, bounds, mediaError, previewing } = playback
   const heading = useRef<HTMLHeadingElement>(null)
   const [invalidTime, setInvalidTime] = useState(false)
+  const [selected, setSelected] = useState<Crop | null>(null)
+  const [cover, setCover] = useState<number>()
+  const crop = useMemo(() => selected ?? (media && originalCrop(media)), [selected, media])
+  const coverMs = cover === undefined ? undefined : clamp(cover, bounds.startMs, bounds.endMs - 1)
   const [title, setTitle] = useState(sourceTitle.trim() || 'Sans titre')
   const [submitting, setSubmitting] = useState(false)
   const [requestError, setRequestError] = useState('')
@@ -82,18 +90,18 @@ export default function VideoRemixEditor({
   const [pollError, setPollError] = useState(false)
   const submission = useRef<{ key: string; body: string } | null>(null)
   const submitController = useRef<AbortController | null>(null)
-  const canPreview = !!media && !mediaError && !invalidTime
+  const canPreview = !!media && !!crop && validCrop(crop) && !mediaError && !invalidTime
   const activeJob = job?.status === 'queued' || job?.status === 'processing'
   const pollingId = activeJob && !pollError ? job.id : null
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
-    heading.current?.scrollIntoView({ block: 'nearest' })
+    heading.current?.scrollIntoView({ block: 'start' })
     return () => submitController.current?.abort()
   }, [])
 
   useEffect(() => {
-    if (job) heading.current?.scrollIntoView({ block: 'nearest' })
+    if (job) heading.current?.scrollIntoView({ block: 'start' })
   }, [job?.id])
 
   useEffect(() => {
@@ -136,12 +144,21 @@ export default function VideoRemixEditor({
     }
   }, [pollingId])
 
+  function selectCover(time: number) {
+    const ms = playback.frames.length
+      ? nextBoundary(playback.frames, time + 1, -1, bounds.endMs)
+      : time
+    const selectedTime = clamp(ms, bounds.startMs, bounds.endMs - 1)
+    setCover(selectedTime)
+    playback.seek(selectedTime)
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canPreview || !title.trim() || submitController.current || job) return
 
     playback.pause()
-    const body = JSON.stringify({ ...bounds, title: title.trim() })
+    const body = JSON.stringify({ ...bounds, title: title.trim(), crop, coverMs })
     if (submission.current?.body !== body) submission.current = { key: crypto.randomUUID(), body }
 
     const controller = new AbortController()
@@ -167,6 +184,7 @@ export default function VideoRemixEditor({
   function editAnother() {
     submission.current = null
     setJob(null)
+    setRequestError('')
     setInvalidTime(false)
     setPollError(false)
     if (job?.status === 'ready') setTitle(sourceTitle.trim() || 'Sans titre')
@@ -174,7 +192,7 @@ export default function VideoRemixEditor({
 
   return (
     <form
-      className="min-w-0 space-y-3 bg-[#fffdf6] text-sm text-black"
+      className="min-w-0 space-y-3 bg-white text-sm text-black"
       aria-label="Créer un remix"
       onSubmit={create}
     >
@@ -182,7 +200,7 @@ export default function VideoRemixEditor({
         <h3
           ref={heading}
           tabIndex={-1}
-          className="text-xl font-black uppercase tracking-tight outline-none"
+          className="scroll-mt-3 text-xl font-black uppercase tracking-tight outline-none"
         >
           Créer un remix
         </h3>
@@ -203,7 +221,7 @@ export default function VideoRemixEditor({
                 Recharger
               </button>
             </p>
-          ) : !media ? (
+          ) : !media || !crop ? (
             <p role="status">Chargement de la vidéo…</p>
           ) : (
             <>
@@ -228,6 +246,67 @@ export default function VideoRemixEditor({
                 {previewing ? 'Mettre en pause' : 'Prévisualiser en boucle'}
               </Button>
               {playback.playError && <p role="alert">{playback.playError}</p>}
+              <CropEditor
+                player={player}
+                crop={crop}
+                disabled={submitting}
+                previewing={previewing}
+                onChange={(next) => {
+                  playback.pause()
+                  setSelected(next)
+                }}
+              />
+              {!validCrop(crop) && (
+                <p role="alert">Ce format ne convient pas à la définition de cette vidéo.</p>
+              )}
+              <section className="space-y-1 border-t-2 border-black pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <label htmlFor="remix-cover" className="font-black">
+                    Couverture
+                  </label>
+                  <button
+                    type="button"
+                    className="py-1 text-xs font-bold underline underline-offset-2 disabled:opacity-50"
+                    disabled={
+                      playback.position < bounds.startMs || playback.position >= bounds.endMs
+                    }
+                    onClick={() => selectCover(playback.position)}
+                  >
+                    Utiliser l’image affichée
+                  </button>
+                </div>
+                <div className="flex items-center gap-3">
+                  <input
+                    id="remix-cover"
+                    type="range"
+                    min={bounds.startMs}
+                    max={bounds.endMs - 1}
+                    value={coverMs ?? bounds.startMs}
+                    aria-valuetext={coverMs === undefined ? 'Automatique' : timeLabel(coverMs)}
+                    className="h-8 min-w-0 flex-1 accent-black"
+                    onChange={(e) => selectCover(e.currentTarget.valueAsNumber)}
+                    onKeyDown={(e) => {
+                      if (
+                        !playback.frames.length ||
+                        !['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown'].includes(e.key)
+                      )
+                        return
+                      e.preventDefault()
+                      const direction = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : -1
+                      const next = nextBoundary(
+                        playback.frames,
+                        coverMs ?? bounds.startMs,
+                        direction,
+                        bounds.endMs
+                      )
+                      selectCover(clamp(next, bounds.startMs, bounds.endMs - 1))
+                    }}
+                  />
+                  <span className="text-xs font-bold tabular-nums">
+                    {coverMs === undefined ? 'Auto' : timeLabel(coverMs)}
+                  </span>
+                </div>
+              </section>
             </>
           )}
           <div className="border-t-2 border-black pt-3">

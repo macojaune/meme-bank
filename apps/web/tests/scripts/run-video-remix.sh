@@ -23,8 +23,9 @@ containers+=("$(docker run --rm -d --name "$seed-pg" -p 127.0.0.1:46395:5432 \
 containers+=("$(docker run --rm -d --name "$seed-redis" -p 127.0.0.1:46396:6379 \
   redis:7-alpine redis-server --save "" --appendonly no)")
 containers+=("$(docker run --rm -d --name "$seed-minio" -p 127.0.0.1:46397:9000 \
-  --tmpfs /data:rw,size=256m -e MINIO_ROOT_USER="$minio_access" \
-  -e MINIO_ROOT_PASSWORD="$minio_secret" minio/minio:latest server /data)")
+  --tmpfs /data:rw,size=256m,mode=1777 --tmpfs /bitnami/minio/data --tmpfs /certs -e MINIO_ROOT_USER="$minio_access" \
+  -e MINIO_ROOT_PASSWORD="$minio_secret" --entrypoint /opt/bitnami/minio/bin/minio \
+  bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c server /data)")
 
 ready=false
 for attempt in {1..30}; do

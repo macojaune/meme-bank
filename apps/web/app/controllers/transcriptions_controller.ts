@@ -39,7 +39,11 @@ export default class TranscriptionsController {
           segments:
             transcription.status === TranscriptionStatus.FAILED
               ? []
-              : timedSegments(transcription.segments, transcription.transcriptionText),
+              : timedSegments(
+                  transcription.segments,
+                  transcription.transcriptionText,
+                  transcription.confidence
+                ),
           language: transcription.language,
           status: transcription.status,
           confidence: transcription.confidence,
