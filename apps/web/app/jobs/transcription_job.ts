@@ -7,7 +7,7 @@ import type { TranscriptionJobData, JobResult } from './types.js'
 import type { TranscriptionResult } from '#services/ai/ai_interfaces'
 import { getAIServiceFactory } from '#services/ai/ai_factory'
 import aiConfig from '#services/ai/ai_config'
-import { extractSpeechAudio, withLocalVideo } from '#services/video_media'
+import { extractSpeechAudio, videoDuration, withLocalVideo } from '#services/video_media'
 import { getRemixSource } from '#services/video_remix'
 import { excerptTranscript } from '#services/remix_transcription'
 import { enqueueVideoJob } from '#services/video_processing_queue'
@@ -49,6 +49,22 @@ async function transcribe(video: Video, remix: VideoRemix | null, language: stri
           .first()
         const result = revision && excerptTranscript(revision, remix.startMs, remix.endMs)
         if (result) return result
+        // A purely spatial crop keeps every word. The catalogue duration is rounded
+        // to whole seconds and cannot distinguish even a short trim from a full take.
+        if (
+          remix.startMs === 0 &&
+          revision?.transcriptionText.trim() &&
+          [
+            TranscriptionStatus.COMMUNITY_CORRECTED,
+            TranscriptionStatus.ADMIN_VALIDATED,
+            TranscriptionStatus.IMPORTED,
+          ].includes(revision.status)
+        ) {
+          const duration = await withLocalVideo(source, videoDuration).catch(() => null)
+          if (duration !== null && remix.endMs === Math.round(duration * 1000)) {
+            return { text: revision.transcriptionText, language: revision.language }
+          }
+        }
       }
     }
 
