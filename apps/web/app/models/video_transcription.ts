@@ -3,6 +3,7 @@ import { BaseModel, column, belongsTo, beforeCreate } from '@adonisjs/lucid/orm'
 import { v4 as uuidv4 } from 'uuid'
 import Video from './video.js'
 import User from './user.js'
+import type { TranscriptionSegment } from '#services/ai/ai_interfaces'
 import type { BelongsTo } from '@adonisjs/lucid/types/relations'
 
 /**
@@ -54,7 +55,7 @@ export default class VideoTranscription extends BaseModel {
   declare isCurrent: boolean
 
   @column()
-  declare segmentsJson: string | null
+  declare segmentsJson: string | TranscriptionSegment[] | null
 
   @column()
   declare pointsAwarded: number
@@ -81,24 +82,19 @@ export default class VideoTranscription extends BaseModel {
   @belongsTo(() => User, { foreignKey: 'correctedByUserId' })
   declare correctedBy: BelongsTo<typeof User>
 
-  /**
-   * Get segments as parsed array
-   */
-  get segments(): Array<{ start: number; end: number; text: string; confidence?: number }> | null {
+  // pg already decodes jsonb. Newly created and legacy rows may still contain JSON text.
+  get segments(): TranscriptionSegment[] | null {
     if (!this.segmentsJson) return null
     try {
-      return JSON.parse(this.segmentsJson)
+      const value =
+        typeof this.segmentsJson === 'string' ? JSON.parse(this.segmentsJson) : this.segmentsJson
+      return Array.isArray(value) ? value : null
     } catch {
       return null
     }
   }
 
-  /**
-   * Set segments as JSON string
-   */
-  set segments(
-    value: Array<{ start: number; end: number; text: string; confidence?: number }> | null
-  ) {
+  set segments(value: TranscriptionSegment[] | null) {
     this.segmentsJson = value ? JSON.stringify(value) : null
   }
 }

@@ -12,6 +12,8 @@ export interface EmbeddingJobData {
 }
 
 export interface VideoProcessingJobData {
+  regenerate?: boolean
+  deleteOld?: boolean
   videoId: string
   filePath: string
 }

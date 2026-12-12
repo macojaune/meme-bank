@@ -6,6 +6,7 @@ import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import Video from '#models/video'
 import VideoRemix from '#models/video_remix'
 import QueueService from '#services/queue_service'
+import { dispatchVideoProcessing } from '#services/video_processing_queue'
 import { canViewVideo } from '#services/video_access'
 
 export const MIN_REMIX_DURATION_MS = 100
@@ -83,7 +84,7 @@ export async function completeRemix(
   filePath: string,
   durationSeconds: number
 ) {
-  return db.transaction(async (client) => {
+  const completed = await db.transaction(async (client) => {
     const pending = await VideoRemix.find(remixId, { client })
     if (!pending || pending.processingToken !== token) return false
 
@@ -119,6 +120,9 @@ export async function completeRemix(
     )
 
     await current.merge({ status: 'ready', videoId: video.id, processingToken: null }).save()
-    return true
+    return video
   })
+  if (!completed) return false
+  await dispatchVideoProcessing(completed, true)
+  return true
 }

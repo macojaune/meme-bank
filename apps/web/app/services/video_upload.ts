@@ -4,7 +4,6 @@ import type { MultipartFile } from '@adonisjs/core/bodyparser'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import db from '@adonisjs/lucid/services/db'
 import emitter from '@adonisjs/core/services/emitter'
-import logger from '@adonisjs/core/services/logger'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import limits from 'memebank-upload/upload-limits.json' with { type: 'json' }
@@ -14,9 +13,7 @@ import Person from '#models/person'
 import type User from '#models/user'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
 import VideoUploaded from '#events/video_uploaded'
-import { Queue } from 'bullmq'
-import { Redis } from 'ioredis'
-import queueConfig from '#config/queue'
+import { dispatchVideoProcessing } from '#services/video_processing_queue'
 import { privateBucketName, videoDisk } from '#services/video_storage'
 
 type UploadDetails = {
@@ -218,8 +215,9 @@ export async function importVideo(
     return { video, replayed: false }
   })
 
-  // CLI uploads are complete once stored. The upload event still credits the
-  // owner and can be retried independently of the web processing queues.
+  // A retry can recover a missed media job without crediting the owner twice.
+  if (!result.video.thumbnailPath || !result.video.durationSeconds)
+    await dispatchVideoProcessing(result.video, false)
   await db.transaction(async (client) => {
     const receipt: ImportReceipt = await query(client).forUpdate().firstOrFail()
     if (!receipt.video_id) throw new ImportConflict('La vidéo de cet import a été supprimée.')
@@ -231,32 +229,6 @@ export async function importVideo(
 }
 
 export async function dispatchWebVideoUpload(video: Video, user: User) {
-  const connection = new Redis({
-    ...queueConfig.connection,
-    lazyConnect: true,
-    enableOfflineQueue: false,
-    maxRetriesPerRequest: 1,
-    connectTimeout: 4000,
-    commandTimeout: 5000,
-    retryStrategy: () => null,
-  })
-  let queue: Queue | undefined
-  try {
-    // Wait for Redis before giving BullMQ the connection. Closing a producer
-    // while BullMQ is still negotiating can emit an uncaught connection error.
-    await connection.connect()
-    const { name, opts } = queueConfig.queues.transcription
-    queue = new Queue(name, { ...opts, connection })
-    await queue.add(name, { videoId: video.id, filePath: video.filePath, language: 'fr' })
-  } catch (error) {
-    logger.warn({ videoId: video.id, err: error }, 'Video processing queue unavailable')
-  } finally {
-    try {
-      await queue?.close()
-    } finally {
-      connection.disconnect()
-    }
-  }
-
+  await dispatchVideoProcessing(video, true)
   await emitter.emit(VideoUploaded, new VideoUploaded(video, user))
 }

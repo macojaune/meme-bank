@@ -48,19 +48,11 @@ Core product flows:
 
 ### Content workflow
 
-1. A user uploads a video.
-2. The app stores the file in the S3-compatible `spaces` disk.
-3. The upload flow queues a `transcription` job.
-4. The transcription worker:
-   - downloads the video from object storage
-   - extracts audio with `ffmpeg`
-   - runs the configured AI transcription provider
-   - stores the first `video_transcriptions` revision
-   - auto-publishes the video when transcription text exists
-   - queues an `embedding` job
-   - queues a `videoProcessing` thumbnail job
-5. The thumbnail worker extracts a frame with `ffmpeg`, uploads `thumbnails/<videoId>.jpg`, and updates the video.
-6. Users can correct the transcription, which creates a new revision and grants points.
+1. The web form stores the original in `spaces`. CLI uploads and rendered remixes use the private `agentSpaces` disk.
+2. All three paths queue `videoProcessing` after the database commit. It measures the duration and generates a private JPEG independently of transcription and publication.
+3. The web form and remixes also queue `transcription`. Only the web form auto-publishes on nonempty speech and requests an embedding. CLI imports keep their optional supplied transcript.
+4. A remix starts private with its own title, no inherited description, people or categories, and a link to its immediate source. The worker uses wholly contained segments aligned with the current source text, rebased to the clip. When the cut splits a segment or the alignment is missing, it runs local Whisper on the rendered audio. Silence yields an editable empty revision.
+5. Search reads the current revision, including manual corrections. Only the owner can publish a draft.
 
 ### Points system
 
@@ -124,10 +116,9 @@ For a working local environment, you need:
 - PostgreSQL with the `vector` extension enabled
 - Redis
 - MinIO or another S3-compatible object store
-- `ffmpeg`
-- one AI path:
-  - `whisper.cpp` binary + model file, or
-  - Ollama for transcription / embeddings
+- `ffmpeg` and `ffprobe`
+- `whisper.cpp` binary and model file (`AI_PROVIDER=whispercpp`) to transcribe audio
+- optional Ollama for web embeddings
 
 The provided development compose file runs the expected backing services and app containers:
 
@@ -229,6 +220,7 @@ Verified via `node ace list`:
 - `node ace queue:work embedding`
 - `node ace queue:work videoProcessing`
 - `node ace queue:work deadLetter`
+- `node ace media:backfill [videoId] [--dry-run | --apply] [--include-private]`
 - `node ace thumbnails:generate-missing [videoId]`
 - `node ace thumbnails:regenerate-all [videoId] [--delete-old]`
 - `node ace minio:setup-policy`
@@ -282,7 +274,7 @@ Defined in [`app/jobs/transcription_job.ts`](app/jobs/transcription_job.ts).
 - retries up to 3 times with increasing delays
 - stores a failed transcription row on terminal failure
 - pushes failed work to `deadLetter`
-- auto-publishes videos when transcription succeeds
+- preserves manual revisions and never publishes remixes or transcribes CLI imports
 
 ### `embedding`
 
@@ -296,9 +288,24 @@ Defined in [`app/jobs/embedding_job.ts`](app/jobs/embedding_job.ts).
 
 Defined in [`app/jobs/thumbnail_job.ts`](app/jobs/thumbnail_job.ts).
 
-- downloads the original video from object storage
-- extracts a frame with `ffmpeg`
-- uploads a private JPEG thumbnail
+- reads the stored media from its own disk or the bundled seed
+- stores the measured duration in whole seconds, rounding to the nearest second with a minimum of one
+- respects an absolute `video_remixes.cover_ms` from the editor, including the last frame, or samples several positions to avoid black frames
+- uploads and verifies a private JPEG before attaching its key
+
+#### Repairing existing videos
+
+Run these commands from the deployed application directory with the target database and storage configured. They run synchronously, without Redis or a speech provider. The default scope is published videos. Add `--include-private` to include drafts.
+
+```sh
+node ace media:backfill --dry-run
+node ace media:backfill --apply
+node ace media:backfill --dry-run
+```
+
+The first pass inventories missing images and nonpositive or unknown durations. Omitting both mode flags also selects the dry run. The final JSON line contains counts and failed video IDs. A storage error other than a missing object is reported as a failure. The command continues with the next video and exits with status 1 on any failure. Fix access or restore the original before retrying `node ace media:backfill <video-id> --apply`. A full retry also skips completed work. Verify zero missing images, zero missing durations and an empty failure list on the final pass. Check authenticated gallery and search results on the target deployment.
+
+For an isolated HTTP, worker and operator test run, use `tests/scripts/run-video-media.sh` with Docker, FFmpeg and the workspace dependencies available. It uses disposable loopback services on ports 46385–46388. To exercise real local Whisper as well, supply absolute `WHISPER_CLI_PATH`, `WHISPER_MODEL_PATH` and `MEMEBANK_SPEECH_FILE` paths. The optional WAV fixture should contain synthetic French speech with the word “pommes” in the first five seconds.
 
 ### `deadLetter`
 
@@ -323,7 +330,7 @@ Current search behavior is database-backed, not vector-backed:
 
 - uploads are written to the `spaces` disk, not the local disk
 - the upload path is `videos/<uuid>.<ext>`
-- generated thumbnails are written to `thumbnails/<videoId>.jpg`
+- generated thumbnails use unique `thumbnails/<videoId>-<uuid>.jpg` keys to protect concurrent updates and existing covers
 - keep the web and CLI buckets private, including historical objects and thumbnails. Disable anonymous access and public bucket domains at the storage provider. Members read assets through MemeBank. The landing page serves only the six videos in its current preview.
 
 ## Known Gaps
