@@ -296,6 +296,39 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.equal(await media.text(), 'remix')
   })
 
+  test('video deletion returns to the selected collection tab or falls back to the gallery', async ({
+    assert,
+    cleanup,
+  }) => {
+    const disk = drive.fake('agentSpaces')
+    cleanup(() => drive.restore('agentSpaces'))
+    const cases = [
+      [{ collectionTab: 'drafts' }, '/dashboard?tab=drafts'],
+      [{ collectionTab: 'videos' }, '/dashboard'],
+      [{ collectionTab: 'favorites' }, '/dashboard?tab=favorites'],
+      [{ collectionTab: 'remixes' }, '/dashboard?tab=remixes'],
+      [{}, '/gallery'],
+      [{ collectionTab: 'unknown' }, '/gallery'],
+      [{ collectionTab: '__proto__' }, '/gallery'],
+      [{ collectionTab: 'https://example.invalid/' }, '/gallery'],
+    ] as const
+    for (const [payload, destination] of cases) {
+      const video = await Video.create({
+        userId: ownedVideo.userId,
+        title: 'Brouillon à supprimer',
+        filePath: 'videos/' + randomUUID() + '.mp4',
+        uploadDate: DateTime.now(),
+        isPublished: false,
+        skipAutoTranscription: true,
+      })
+      await disk.put(video.filePath, 'draft')
+      const response = await owner.request('/videos/' + video.id, 'DELETE', payload, true, true)
+      assert.equal(response.headers.get('location'), destination)
+      assert.isNull(await Video.find(video.id))
+      disk.assertMissing(video.filePath)
+    }
+  })
+
   test('admins can review reports and manage published videos without an owner', async ({
     assert,
     cleanup,

@@ -1,11 +1,12 @@
 import { Link } from '@inertiajs/react'
 import { Bookmark, Clapperboard, Film, Heart, ListVideo, LockKeyhole } from 'lucide-react'
+import { collectionPaths } from '../../shared/video_collection'
 
 const tabs = [
-  ['videos', 'Mes vidéos', '/dashboard', Film],
-  ['remixes', 'Mes remix', '/dashboard?tab=remixes', Clapperboard],
-  ['drafts', 'Brouillons', '/dashboard?tab=drafts', LockKeyhole],
-  ['favorites', 'Favoris', '/dashboard?tab=favorites', Heart],
+  ['videos', 'Mes vidéos', collectionPaths.videos, Film],
+  ['remixes', 'Mes remix', collectionPaths.remixes, Clapperboard],
+  ['drafts', 'Brouillons', collectionPaths.drafts, LockKeyhole],
+  ['favorites', 'Favoris', collectionPaths.favorites, Heart],
   ['saved', 'À voir plus tard', '/saved', Bookmark],
   ['lists', 'Mes listes', '/playlists', ListVideo],
 ] as const
