@@ -5,11 +5,38 @@ import emitter from '@adonisjs/core/services/emitter'
 import db from '@adonisjs/lucid/services/db'
 import { notifyMember } from '#services/member_notification'
 import { recordCorrectionForDigest } from '#services/correction_digest'
-import { canViewVideo } from '#services/video_access'
+import { canViewVideo, mediaVersion } from '#services/video_access'
 import Video from '#models/video'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
 import { excerptTranscript } from '#services/remix_transcription'
 import TranscriptionCorrected from '#events/transcription_corrected'
+
+function isEmpty(transcription: VideoTranscription) {
+  return (
+    transcription.status === TranscriptionStatus.FAILED ||
+    !transcription.transcriptionText.trim() ||
+    transcription.transcriptionText.startsWith('[Transcription placeholder')
+  )
+}
+
+function present(transcription: VideoTranscription) {
+  const canAdd = isEmpty(transcription)
+  return {
+    id: transcription.id,
+    text: transcription.transcriptionText,
+    canAdd,
+    segments: canAdd
+      ? []
+      : (excerptTranscript(transcription, 0, Number.MAX_SAFE_INTEGER)?.segments ?? []),
+    language: transcription.language,
+    status: transcription.status,
+    confidence: transcription.confidence ?? null,
+    revisionNumber: transcription.revisionNumber,
+    pointsAwarded: transcription.pointsAwarded,
+    correctedByUserId: transcription.correctedByUserId,
+    createdAt: transcription.createdAt,
+  }
+}
 
 export default class TranscriptionsController {
   /**
@@ -32,30 +59,72 @@ export default class TranscriptionsController {
         })
       }
 
-      return response.ok({
-        data: {
-          id: transcription.id,
-          text: transcription.transcriptionText,
-          segments:
-            transcription.status === TranscriptionStatus.FAILED ||
-            transcription.transcriptionText.startsWith('[Transcription placeholder')
-              ? []
-              : (excerptTranscript(transcription, 0, Number.MAX_SAFE_INTEGER)?.segments ?? []),
-          language: transcription.language,
-          status: transcription.status,
-          confidence: transcription.confidence,
-          revisionNumber: transcription.revisionNumber,
-          pointsAwarded: transcription.pointsAwarded,
-          correctedByUserId: transcription.correctedByUserId,
-          createdAt: transcription.createdAt,
-        },
-      })
+      return response.ok({ data: present(transcription) })
     } catch (error) {
       return response.internalServerError({
         error: 'Failed to fetch transcription',
         message: error instanceof Error ? error.message : 'Unknown error',
       })
     }
+  }
+
+  async store({ params, request, response, auth }: HttpContext) {
+    const actor = auth.user!
+    const input = request.input('text')
+    if (
+      typeof input !== 'string' ||
+      !input.trim() ||
+      input.includes('\0') ||
+      input.trim().startsWith('[Transcription placeholder') ||
+      Buffer.byteLength(input) > 65536
+    ) {
+      return response.unprocessableEntity({
+        message: 'Saisis une transcription valide de 64 Kio maximum.',
+      })
+    }
+    const text = input.trim()
+    return db.transaction(async (client) => {
+      // Share the lock with corrections, the transcription worker and video edits.
+      const video = await Video.query({ client }).where('id', params.videoId).forUpdate().first()
+      if (!video || !canViewVideo(video, actor.id)) return response.notFound()
+      if (request.input('mediaVersion') !== mediaVersion(video)) {
+        return response.conflict({
+          message: 'La vidéo a changé. Rouvre sa fiche avant de la transcrire.',
+        })
+      }
+      const current = await VideoTranscription.query({ client })
+        .where({ videoId: video.id, isCurrent: true })
+        .first()
+      if (current && !isEmpty(current)) {
+        if (current.transcriptionText === text) return response.ok({ data: present(current) })
+        return response.conflict({
+          message:
+            'Une transcription vient d’être ajoutée. Ton texte n’a pas remplacé la version enregistrée.',
+          data: present(current),
+        })
+      }
+      if (!current && !video.skipAutoTranscription) {
+        return response.conflict({ message: 'La transcription automatique est encore en cours.' })
+      }
+      if (current) await current.merge({ isCurrent: false }).save()
+      const now = DateTime.now()
+      const revision = await VideoTranscription.create(
+        {
+          videoId: video.id,
+          revisionNumber: (current?.revisionNumber ?? 0) + 1,
+          status: TranscriptionStatus.COMMUNITY_CORRECTED,
+          transcriptionText: text,
+          language: current?.language || 'fr',
+          correctedByUserId: actor.id,
+          isCurrent: true,
+          pointsAwarded: 0,
+          generatedAt: now,
+          correctedAt: now,
+        },
+        { client }
+      )
+      return response.created({ data: present(revision) })
+    })
   }
 
   /**
