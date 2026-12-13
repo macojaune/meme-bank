@@ -151,11 +151,32 @@ export async function completeRemix(
         isPublished: false,
         skipAutoTranscription: true,
         remixedFromVideoId: source.id,
+        region: source.region,
         isFeatured: false,
         viewCount: 0,
         likeCount: 0,
       },
       { client }
+    )
+
+    // Snapshot the immediate source. Each remix can then be edited independently.
+    await client.rawQuery(
+      `insert into video_categories (id, video_id, category_id, display_order, created_at)
+       select gen_random_uuid(), ?, category_id, display_order, now()
+       from video_categories where video_id = ?`,
+      [video.id, source.id]
+    )
+    await client.rawQuery(
+      `insert into video_tags (id, video_id, tag_id, created_at)
+       select gen_random_uuid(), ?, tag_id, now() from video_tags where video_id = ?`,
+      [video.id, source.id]
+    )
+    // Notes are specific to the source scene, only carry the credited people.
+    await client.rawQuery(
+      `insert into video_persons (id, video_id, person_id, created_at)
+       select gen_random_uuid(), ?, person_id, now()
+       from video_persons where video_id = ? and person_id is not null`,
+      [video.id, source.id]
     )
 
     await current.merge({ status: 'ready', videoId: video.id, processingToken: null }).save()
