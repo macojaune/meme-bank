@@ -210,6 +210,9 @@ router
       .where('id', router.matchers.uuid())
 
     router
+      .post('/videos/:id/cover', '#controllers/video_edits_controller.cover')
+      .where('id', router.matchers.uuid())
+    router
       .post('/videos/:id/edits', '#controllers/video_edits_controller.store')
       .where('id', router.matchers.uuid())
     router

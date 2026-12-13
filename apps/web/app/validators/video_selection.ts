@@ -30,6 +30,13 @@ export const remixValidator = vine.compile(
 export const editValidator = vine.compile(
   vine.object({ mediaVersion: vine.string().regex(/^[a-f0-9]{64}$/), ...selectionFields() })
 )
+export const coverValidator = vine.compile(
+  vine.object({
+    coverVersion: vine.string().regex(/^[a-f0-9]{64}$/),
+    coverMs: vine.number({ strict: true }).withoutDecimals().min(0).max(2_147_483_646),
+    endMs: vine.number({ strict: true }).withoutDecimals().min(1).max(2_147_483_647),
+  })
+)
 export const keyValidator = vine.compile(vine.object({ key: vine.string().uuid() }))
 
 export function invalidSelection(

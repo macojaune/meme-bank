@@ -31,6 +31,9 @@ export default class VideoEdit extends BaseModel {
   declare crop: Crop | null
 
   @column()
+  declare coverOnly: boolean
+
+  @column()
   declare coverMs: number | null
 
   @column()

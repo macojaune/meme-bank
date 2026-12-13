@@ -269,8 +269,7 @@ function VideoViewer({
   const [details, setDetails] = useState(initialDetails)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [panel, setPanel] = useState<Panel | null>(openVersions ? 'versions' : null)
-  const [hideVersions, setHideVersions] = useState(false)
+  const [panel, setPanel] = useState<Panel | null>(openVersions ? 'versions' : 'details')
   const [shareStatus, setShareStatus] = useState('')
   const [manualLink, setManualLink] = useState('')
   const playButton = useRef<HTMLButtonElement>(null)
@@ -278,7 +277,8 @@ function VideoViewer({
   const rail = useRef<HTMLElement>(null)
   const [hasEditedMedia, setHasEditedMedia] = useState(false)
   const [savingVideo, setSavingVideo] = useState(false)
-  const [videoSaved, setVideoSaved] = useState(false)
+  const [videoSaved, setVideoSaved] = useState<'cover' | 'video' | null>(null)
+  const [coverPicker, setCoverPicker] = useState(false)
   const editingMedia = panel === 'remix' || panel === 'edit-video'
   const editing = panel === 'edit' || editingMedia
   const selected = details?.video ?? video
@@ -286,8 +286,7 @@ function VideoViewer({
   const region = VIDEO_TERRITORIES.find((item) => item.id === selected.region)
   const versions = details?.versions ?? []
   const credits = { versions, currentId: video.id, opening, onOpen }
-  const showVersions =
-    !collapsed && (panel === 'versions' || (wide && !panel && !hideVersions && versions.length > 1))
+  const showVersions = !collapsed && panel === 'versions'
 
   useEffect(() => {
     if (initialDetails) return
@@ -311,13 +310,13 @@ function VideoViewer({
   }, [])
 
   const onVideoSaved = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal, coverOnly: boolean) => {
       const updated = await fetchDetails(video.id, signal)
       if (signal.aborted) return
       setDetails(updated)
-      setHasEditedMedia(true)
+      if (!coverOnly) setHasEditedMedia(true)
       setSavingVideo(false)
-      setVideoSaved(true)
+      setVideoSaved(coverOnly ? 'cover' : 'video')
       setPanel('edit')
       requestAnimationFrame(() => {
         if (rail.current) rail.current.scrollTop = 0
@@ -331,7 +330,7 @@ function VideoViewer({
 
   function show(nextPanel: Panel | null) {
     if (nextPanel === 'remix' || nextPanel === 'edit-video' || editingMedia) player.current?.pause()
-    setVideoSaved(false)
+    setVideoSaved(null)
     onCollapse(false)
     setPanel(nextPanel)
     requestAnimationFrame(() => {
@@ -351,7 +350,7 @@ function VideoViewer({
       if (!savingVideo) show('edit')
       return
     }
-    show(panel === 'edit' ? 'details' : null)
+    show('details')
   }
 
   function step(direction: -1 | 1) {
@@ -381,7 +380,7 @@ function VideoViewer({
       event.stopPropagation()
       return
     }
-    if (event.key === 'Escape' && panel) {
+    if (event.key === 'Escape' && panel && panel !== 'details') {
       event.preventDefault()
       goBack()
       return
@@ -470,8 +469,7 @@ function VideoViewer({
                 aria-label="Versions de ce mème"
                 aria-expanded={showVersions}
                 onClick={() => {
-                  setHideVersions(showVersions)
-                  show(showVersions ? null : 'versions')
+                  show(showVersions ? 'details' : 'versions')
                 }}
               >
                 <Layers aria-hidden />
@@ -551,12 +549,22 @@ function VideoViewer({
               <div hidden={panel === 'edit-video'}>
                 {videoSaved && (
                   <p role="status" className="mb-3 bg-[#95edf1] px-3 py-2 text-sm font-bold">
-                    Vidéo modifiée. Pense à enregistrer les changements de la fiche.
+                    {videoSaved === 'cover'
+                      ? 'Couverture enregistrée.'
+                      : 'Vidéo modifiée. Pense à enregistrer les changements de la fiche.'}
                   </p>
                 )}
                 <VideoDetailsEditor
                   details={details}
-                  onEditVideo={details.canEditVideo ? () => show('edit-video') : undefined}
+                  thumbnailPath={details.video.thumbnailPath}
+                  onEditVideo={
+                    details.canEditVideo
+                      ? (coverOnly) => {
+                          setCoverPicker(coverOnly)
+                          show('edit-video')
+                        }
+                      : undefined
+                  }
                   onCancel={() => show('details')}
                   onSave={(updated) => {
                     setDetails(updated)
@@ -573,6 +581,9 @@ function VideoViewer({
                 action={{
                   type: 'edit',
                   mediaVersion: details.mediaVersion,
+                  coverVersion: details.coverVersion,
+                  coverPicker,
+                  thumbnailPath: details.video.thumbnailPath,
                   onSaved: onVideoSaved,
                   onBusyChange: setSavingVideo,
                 }}
@@ -592,9 +603,9 @@ function VideoViewer({
             )}
             {!editing && (
               <>
-                {(!panel || wide) && (
+                {(panel !== 'versions' || wide) && (
                   <div className="space-y-2 lg:space-y-3">
-                    {(wide || !selected.isPublished) && (
+                    {(wide || panel === 'details' || !selected.isPublished) && (
                       <div className="flex items-center gap-2 text-xs font-bold">
                         {region && (
                           <span className="bg-[#95edf1] px-2 py-1 text-[11px] font-black uppercase">
@@ -602,7 +613,9 @@ function VideoViewer({
                           </span>
                         )}
                         {!selected.isPublished && <span>Privé</span>}
-                        {wide && <span>{formatDate(selected.createdAt)}</span>}
+                        {(wide || panel === 'details') && (
+                          <span>{formatDate(selected.createdAt)}</span>
+                        )}
                       </div>
                     )}
                     <h2
@@ -694,7 +707,7 @@ function VideoViewer({
                       {...credits}
                       onOpen={(id) => {
                         if (id !== video.id) return onOpen(id)
-                        show(null)
+                        show('details')
                         if (player.current?.paused) playButton.current?.click()
                       }}
                     />
@@ -702,18 +715,6 @@ function VideoViewer({
                 )}
                 {details && panel === 'details' && (
                   <div className="mt-3 space-y-4 text-sm">
-                    {!wide && (
-                      <>
-                        <h2 className="text-xl font-black tracking-tight">
-                          {selected.title || 'Sans titre'}
-                        </h2>
-                        <VideoCredits {...credits} />
-                        <p>
-                          {region && `${region.name} · `}
-                          {formatDate(selected.createdAt)}
-                        </p>
-                      </>
-                    )}
                     {selected.description && (
                       <p className="whitespace-pre-wrap">{selected.description}</p>
                     )}

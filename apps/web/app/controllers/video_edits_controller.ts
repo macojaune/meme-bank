@@ -3,9 +3,14 @@ import type { HttpContext } from '@adonisjs/core/http'
 import db from '@adonisjs/lucid/services/db'
 import Video from '#models/video'
 import VideoEdit from '#models/video_edit'
-import { canManageVideo, canViewVideo, mediaVersion } from '#services/video_access'
+import { canManageVideo, canViewVideo, coverVersion, mediaVersion } from '#services/video_access'
 import { enqueueVideoJob } from '#services/video_processing_queue'
-import { editValidator, invalidSelection, keyValidator } from '#validators/video_selection'
+import {
+  coverValidator,
+  editValidator,
+  invalidSelection,
+  keyValidator,
+} from '#validators/video_selection'
 
 function status(edit: VideoEdit) {
   return {
@@ -17,12 +22,26 @@ function status(edit: VideoEdit) {
 }
 
 export default class VideoEditsController {
-  async store({ auth, params, request, response }: HttpContext) {
+  store(ctx: HttpContext) {
+    return this.enqueue(ctx, false)
+  }
+
+  cover(ctx: HttpContext) {
+    return this.enqueue(ctx, true)
+  }
+
+  private async enqueue({ auth, params, request, response }: HttpContext, coverOnly: boolean) {
     response.header('Cache-Control', 'private, no-store')
     const user = auth.user!
     const { key } = await keyValidator.validate({ key: request.header('Idempotency-Key') })
-    const data = await request.validateUsing(editValidator)
-    const error = invalidSelection(data, true)
+    const data = coverOnly
+      ? { ...(await request.validateUsing(coverValidator)), startMs: 0, crop: undefined }
+      : await request.validateUsing(editValidator)
+    const error = coverOnly
+      ? data.coverMs! >= data.endMs
+        ? 'Choisis une image dans la vidéo.'
+        : null
+      : invalidSelection(data, true)
     if (error) return response.unprocessableEntity({ error })
 
     const fingerprint = createHash('sha256')
@@ -36,7 +55,8 @@ export default class VideoEditsController {
       const criteria = { requesterId: user.id, idempotencyKey: key.toLowerCase() }
       const previous = await VideoEdit.query({ client }).where(criteria).first()
       if (previous) return previous.fingerprint === fingerprint ? previous : 'conflict'
-      if (data.mediaVersion !== mediaVersion(video)) return 'conflict'
+      const version = 'coverVersion' in data ? data.coverVersion : data.mediaVersion
+      if (version !== (coverOnly ? coverVersion(video) : mediaVersion(video))) return 'conflict'
 
       await client.knexClient
         .table('video_edits')
@@ -47,7 +67,8 @@ export default class VideoEditsController {
           idempotency_key: criteria.idempotencyKey,
           fingerprint,
           private_disk: video.skipAutoTranscription,
-          source_version: data.mediaVersion,
+          source_version: version,
+          cover_only: coverOnly,
           start_ms: data.startMs,
           end_ms: data.endMs,
           crop: data.crop ? JSON.stringify(data.crop) : null,

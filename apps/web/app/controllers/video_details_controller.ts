@@ -9,7 +9,7 @@ import Video from '#models/video'
 import type User from '#models/user'
 import env from '#start/env'
 import { VIDEO_TERRITORY_IDS } from '../../shared/video_territories.js'
-import { canManageVideo, canViewVideo, mediaVersion } from '#services/video_access'
+import { canManageVideo, canViewVideo, coverVersion, mediaVersion } from '#services/video_access'
 import { videoLineage } from '#services/video_lineage'
 import { videoAssetUrl } from '#utils/url_helper'
 
@@ -107,6 +107,7 @@ async function details(video: Video, user: User) {
     ...access,
     canEditVideo: access.canDelete,
     mediaVersion: mediaVersion(video),
+    coverVersion: coverVersion(video),
     persons: video.persons.map(({ id, name, socialMediaHandle, platform }) => ({
       id,
       name,

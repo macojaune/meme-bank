@@ -22,7 +22,7 @@ export async function frameTimes(src: string, duration: number, signal: AbortSig
     for await (const packet of sink.packets(undefined, undefined, { metadataOnly: true })) {
       // Bound the index independently of the timestamps in an untrusted file.
       if (++count > 120_000 || signal.aborted) return []
-      const ms = Math.floor(packet.timestamp * 1000 + 1e-6)
+      const ms = Math.ceil(packet.timestamp * 1000 - 1e-6)
       if (ms >= 0 && ms < duration) times.add(ms)
     }
     return [...times].sort((a, b) => a - b)

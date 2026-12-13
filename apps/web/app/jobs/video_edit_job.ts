@@ -11,15 +11,19 @@ import User from '#models/user'
 import Video from '#models/video'
 import VideoEdit from '#models/video_edit'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
-import { canManageVideo, mediaVersion } from '#services/video_access'
+import { canManageVideo, coverVersion, mediaVersion } from '#services/video_access'
 import { excerptTranscript } from '#services/remix_transcription'
-import { extractThumbnail, reachesSourceEnd } from '#services/video_media'
+import { extractThumbnail, reachesSourceEnd, videoDuration } from '#services/video_media'
 import { enqueueVideoJob } from '#services/video_processing_queue'
 import { downloadSource, extract, InvalidRemix, uploadOutput } from '#services/video_render'
 import { videoDisk } from '#services/video_storage'
 import type { JobData, JobResult } from './types.js'
 
-const PROCESSING_ERROR = 'Le montage a échoué. La vidéo a été conservée.'
+function processingError(edit: VideoEdit) {
+  return edit.coverOnly
+    ? 'Impossible d’enregistrer la couverture. Réessaie.'
+    : 'Le montage a échoué. La vidéo a été conservée.'
+}
 
 async function claim(id: string, token: string) {
   return db.transaction(async (client) => {
@@ -41,21 +45,32 @@ async function source(edit: VideoEdit, client?: TransactionClientContract) {
     !user ||
     !canManageVideo(video, user) ||
     video.skipAutoTranscription !== edit.privateDisk ||
-    mediaVersion(video) !== edit.sourceVersion
+    (edit.coverOnly ? coverVersion(video) : mediaVersion(video)) !== edit.sourceVersion
   ) {
     throw new InvalidRemix('La vidéo a changé ou n’est plus disponible. Rouvre sa fiche.')
   }
   return video
 }
 
-function paths(id: string, token: string) {
+function paths({ id, coverOnly }: VideoEdit, token: string) {
   return {
     filePath: `videos/edits/${id}-${token}.mp4`,
-    thumbnailPath: `thumbnails/edits/${id}-${token}.jpg`,
+    thumbnailPath: `thumbnails/${coverOnly ? 'covers' : 'edits'}/${id}-${token}.jpg`,
   }
 }
 
-async function discard(privateDisk: boolean, files: Pick<Video, 'filePath' | 'thumbnailPath'>) {
+function discardAttempt(edit: VideoEdit, token: string) {
+  const { filePath, thumbnailPath } = paths(edit, token)
+  return discard(edit.privateDisk, {
+    filePath: edit.coverOnly ? undefined : filePath,
+    thumbnailPath,
+  })
+}
+
+async function discard(
+  privateDisk: boolean,
+  files: Partial<Pick<Video, 'filePath' | 'thumbnailPath'>>
+) {
   for (const key of [files.filePath, files.thumbnailPath]) {
     if (!key || !/^(videos|thumbnails)\/[\w./-]+$/.test(key) || key.includes('..')) continue
     try {
@@ -105,8 +120,7 @@ async function updateTranscript(
 async function replace(
   edit: VideoEdit,
   token: string,
-  durationSeconds: number,
-  fullLength: boolean
+  render: { durationSeconds: number; fullLength: boolean } | null
 ) {
   return db.transaction(async (client) => {
     const video = await source(edit, client)
@@ -115,9 +129,15 @@ async function replace(
       .forUpdate()
       .first()
     if (!locked) return null
-    const old = { filePath: video.filePath, thumbnailPath: video.thumbnailPath }
-    const needsTranscript = await updateTranscript(locked, fullLength, client)
-    await video.merge({ ...paths(edit.id, token), durationSeconds }).save()
+    const files = paths(locked, token)
+    const old = {
+      filePath: render ? video.filePath : undefined,
+      thumbnailPath: video.thumbnailPath,
+    }
+    if (!render && !locked.coverOnly) throw new Error('Missing video render')
+    const needsTranscript = render && (await updateTranscript(locked, render.fullLength, client))
+    if (render) await video.merge({ ...files, durationSeconds: render.durationSeconds }).save()
+    else await video.merge({ thumbnailPath: files.thumbnailPath }).save()
     await locked
       .merge({ outputPath: video.filePath, status: 'ready', processingToken: null })
       .save()
@@ -130,32 +150,50 @@ export async function processVideoEdit(id: string, job: Job<JobData>): Promise<J
   const claimed = await claim(id, token)
   if (!claimed) return { success: true }
   const { edit, previous } = claimed
-  const files = paths(id, token)
+  const files = paths(edit, token)
   let directory: string | undefined
   let pending = false
   try {
-    if (previous) await discard(edit.privateDisk, paths(id, previous))
+    if (previous) await discardAttempt(edit, previous)
     const video = await source(edit)
     directory = await mkdtemp(join(tmpdir(), 'memebank-edit-'))
     const input = join(directory, 'source')
     const output = join(directory, 'output.mp4')
     await downloadSource(video, input)
-    const { size, duration, durationSeconds } = await extract(edit, input, output, true)
-    const fullLength = edit.startMs === 0 && (await reachesSourceEnd(input, edit.endMs))
-    const jpeg = await extractThumbnail(
-      output,
-      duration,
-      edit.coverMs === null ? undefined : (edit.coverMs - edit.startMs) / 1000
-    )
     const disk = videoDisk(edit.privateDisk)
-    pending = true
-    await uploadOutput(files.filePath, output, size, edit.privateDisk)
-    await disk.put(files.thumbnailPath, jpeg, { contentType: 'image/jpeg', visibility: 'private' })
-    const stored = await disk.getMetaData(files.filePath)
-    if (stored.contentLength !== size || !jpeg.equals(await disk.getBytes(files.thumbnailPath))) {
-      throw new Error('Edit storage verification failed')
+    let render = null
+    let jpeg: Buffer
+    if (edit.coverOnly) {
+      // Read the original frame directly. No video encoder, MP4 write or transcription.
+      const duration = await videoDuration(input)
+      if (
+        edit.coverMs === null ||
+        edit.coverMs < 0 ||
+        edit.coverMs >= Math.round(duration * 1000)
+      ) {
+        throw new InvalidRemix('Choisis une image dans la vidéo.')
+      }
+      jpeg = await extractThumbnail(input, duration, edit.coverMs / 1000)
+    } else {
+      const { size, duration, durationSeconds } = await extract(edit, input, output, true)
+      const fullLength = edit.startMs === 0 && (await reachesSourceEnd(input, edit.endMs))
+      render = { durationSeconds, fullLength }
+      jpeg = await extractThumbnail(
+        output,
+        duration,
+        edit.coverMs === null ? undefined : (edit.coverMs - edit.startMs) / 1000
+      )
+      pending = true
+      await uploadOutput(files.filePath, output, size, edit.privateDisk)
+      const stored = await disk.getMetaData(files.filePath)
+      if (stored.contentLength !== size) throw new Error('Edit storage verification failed')
     }
-    const result = await replace(edit, token, durationSeconds, fullLength)
+    pending = true
+    await disk.put(files.thumbnailPath, jpeg, { contentType: 'image/jpeg', visibility: 'private' })
+    if (!jpeg.equals(await disk.getBytes(files.thumbnailPath))) {
+      throw new Error('Cover storage verification failed')
+    }
+    const result = await replace(edit, token, render)
     if (!result) return { success: false }
     pending = false
     await discard(edit.privateDisk, result.old)
@@ -170,7 +208,7 @@ export async function processVideoEdit(id: string, job: Job<JobData>): Promise<J
   } catch (err) {
     const invalid = err instanceof InvalidRemix
     const retry = !invalid && job.attemptsMade + 1 < (job.opts.attempts ?? 1)
-    const error = invalid ? err.message : PROCESSING_ERROR
+    const error = invalid ? err.message : processingError(edit)
     await VideoEdit.query()
       .where({ id, status: 'processing', processingToken: token })
       .update({
@@ -181,7 +219,7 @@ export async function processVideoEdit(id: string, job: Job<JobData>): Promise<J
     if (!invalid) throw err
     return { success: false, error }
   } finally {
-    if (pending) await discard(edit.privateDisk, files)
+    if (pending) await discardAttempt(edit, token)
     if (directory)
       await rm(directory, { force: true, recursive: true }).catch((err) =>
         logger.warn({ err, id }, 'Edit temporary cleanup failed')
@@ -194,8 +232,10 @@ export async function recordExhaustedEdit(id: string) {
     const edit = await VideoEdit.query({ client }).where('id', id).forUpdate().first()
     if (!edit || edit.status === 'ready' || edit.status === 'failed') return null
     const token = edit.processingToken
-    await edit.merge({ status: 'failed', error: PROCESSING_ERROR, processingToken: null }).save()
-    return token && { token, privateDisk: edit.privateDisk }
+    await edit
+      .merge({ status: 'failed', error: processingError(edit), processingToken: null })
+      .save()
+    return token && { token, edit }
   })
-  if (abandoned) await discard(abandoned.privateDisk, paths(id, abandoned.token))
+  if (abandoned) await discardAttempt(abandoned.edit, abandoned.token)
 }

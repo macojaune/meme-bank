@@ -767,11 +767,83 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
       return (await response.json()) as {
         canEditVideo: boolean
         mediaVersion: string
+        coverVersion: string
         video: { filePath: string; thumbnailPath: string }
       }
     }
     return { author, video, url, details }
   }
+
+  test('changes only the cover and preserves the exact file, transcript and chosen frame', async ({
+    assert,
+  }) => {
+    const { author, video, url, details } = await editFixture()
+    const before = await details(author)
+    const endpoint = url + '/cover'
+    const payload = { coverVersion: before.coverVersion, coverMs: 500, endMs: 4000 }
+    const revision = await VideoTranscription.create({
+      videoId: video.id,
+      revisionNumber: 1,
+      status: TranscriptionStatus.IMPORTED,
+      transcriptionText: 'Sans changement',
+      language: 'fr',
+      isCurrent: true,
+      pointsAwarded: 0,
+      generatedAt: DateTime.now(),
+    })
+    const post = (session: Session, body: object, key = randomUUID()) =>
+      session.request(endpoint, { method: 'POST', payload: body, key })
+    const denied = await post(memberSession, payload)
+    assert.equal(denied.status, 403)
+    const csrf = await author.request(endpoint, {
+      method: 'POST',
+      payload,
+      key: randomUUID(),
+      skipCsrf: true,
+    })
+    assert.equal(csrf.status, 419)
+    const outside = await post(author, { ...payload, coverMs: 4000 })
+    assert.equal(outside.status, 422)
+    const key = randomUUID()
+    const accepted = await post(author, payload, key)
+    assert.equal(accepted.status, 202)
+    const { id } = (await accepted.json()) as Remix
+    const ready = await waitFor(id, 'ready', author, 'video-edits')
+    assert.equal(ready.videoId, video.id)
+    const replay = await post(author, payload, key)
+    assert.deepEqual(await replay.json(), ready)
+    const stale = await post(author, { ...payload, coverMs: 2500 })
+    assert.equal(stale.status, 409)
+    const after = await details(author)
+    assert.equal(after.mediaVersion, before.mediaVersion)
+    assert.equal(after.video.filePath, before.video.filePath)
+    assert.notEqual(after.coverVersion, before.coverVersion)
+    assert.notEqual(after.video.thumbnailPath, before.video.thumbnailPath)
+    const poster = await author.request(after.video.thumbnailPath)
+    assert.deepEqual(colors(Buffer.from(await poster.arrayBuffer())), ['red'])
+    const saved = await Video.findOrFail(video.id)
+    assert.equal(saved.filePath, video.filePath)
+    assert.equal(saved.durationSeconds, video.durationSeconds)
+    const disk = videoDisk(false)
+    assert.isTrue(originalBytes.equals(await disk.getBytes(saved.filePath)))
+    assert.isFalse(await disk.exists(video.thumbnailPath!))
+    const row = await db.from('video_edits').where('id', id).first()
+    assert.isTrue(row.cover_only)
+    assert.equal(row.output_path, video.filePath)
+    assert.equal(row.cover_ms, 500)
+    const revisions = await db.from('video_transcriptions').where('video_id', video.id)
+    assert.deepEqual(
+      revisions.map((r) => r.id),
+      [revision.id]
+    )
+    assert.isTrue(revisions[0].is_current)
+    const regenerated = await completeVideoMedia(saved, { thumbnail: false, duration: false }, true)
+    assert.isFalse(regenerated.thumbnail)
+    await disk.delete(saved.thumbnailPath!)
+    await completeVideoMedia(saved, { thumbnail: true, duration: false })
+    await saved.refresh()
+    assert.deepEqual(colors(Buffer.from(await disk.getBytes(saved.thumbnailPath!))), ['red'])
+  }).timeout(60_000)
 
   test('replaces the original media and cover once without creating a remix', async ({
     assert,
