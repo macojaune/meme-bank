@@ -16,7 +16,7 @@ import { excerptTranscript } from '#services/remix_transcription'
 import { extractThumbnail, reachesSourceEnd, videoDuration } from '#services/video_media'
 import { enqueueVideoJob } from '#services/video_processing_queue'
 import { downloadSource, extract, InvalidRemix, uploadOutput } from '#services/video_render'
-import { videoDisk } from '#services/video_storage'
+import { uploadThumbnail, videoDisk } from '#services/video_storage'
 import type { JobData, JobResult } from './types.js'
 
 function processingError(edit: VideoEdit) {
@@ -189,10 +189,7 @@ export async function processVideoEdit(id: string, job: Job<JobData>): Promise<J
       if (stored.contentLength !== size) throw new Error('Edit storage verification failed')
     }
     pending = true
-    await disk.put(files.thumbnailPath, jpeg, { contentType: 'image/jpeg', visibility: 'private' })
-    if (!jpeg.equals(await disk.getBytes(files.thumbnailPath))) {
-      throw new Error('Cover storage verification failed')
-    }
+    await uploadThumbnail(files.thumbnailPath, jpeg, edit.privateDisk)
     const result = await replace(edit, token, render)
     if (!result) return { success: false }
     pending = false

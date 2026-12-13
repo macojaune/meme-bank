@@ -8,7 +8,7 @@ import {
   videoDuration,
   withLocalVideo,
 } from '#services/video_media'
-import { videoAssetBytes, videoDisk } from '#services/video_storage'
+import { uploadThumbnail, videoAssetBytes, videoDisk } from '#services/video_storage'
 
 export type MediaGaps = { duration: boolean; thumbnail: boolean }
 
@@ -44,8 +44,7 @@ async function saveThumbnail(video: Video, jpeg: Buffer) {
   const key = 'thumbnails/' + video.id + '-' + randomUUID() + '.jpg'
   let attached = false
   try {
-    await disk.put(key, jpeg, { contentType: 'image/jpeg', visibility: 'private' })
-    if (!jpeg.equals(await disk.getBytes(key))) throw new Error('Thumbnail verification failed')
+    await uploadThumbnail(key, jpeg, video.skipAutoTranscription)
     const updated = await db
       .from('videos')
       .where({ id: video.id, file_path: video.filePath, thumbnail_path: video.thumbnailPath })

@@ -14,6 +14,12 @@ export function videoDisk(agentImport: boolean) {
   return drive.use(agentImport ? 'agentSpaces' : 'spaces')
 }
 
+export async function uploadThumbnail(path: string, jpeg: Buffer, privateDisk: boolean) {
+  const disk = videoDisk(privateDisk)
+  await disk.put(path, jpeg, { contentType: 'image/jpeg', visibility: 'private' })
+  if (!jpeg.equals(await disk.getBytes(path))) throw new Error('Thumbnail verification failed')
+}
+
 // Earlier versions stored either object keys or the configured storage URL.
 function objectKey(path: string, agentImport: boolean) {
   if (!/^https?:\/\//i.test(path)) return path.replace(/^\//, '')

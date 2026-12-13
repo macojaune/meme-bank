@@ -121,7 +121,8 @@ export async function completeRemix(
   remixId: string,
   token: string,
   filePath: string,
-  durationSeconds: number
+  durationSeconds: number,
+  thumbnailPath: string | null
 ) {
   const completed = await db.transaction(async (client) => {
     const pending = await VideoRemix.find(remixId, { client })
@@ -145,7 +146,7 @@ export async function completeRemix(
         userId: current.requesterId,
         title: current.title,
         filePath,
-        thumbnailPath: null,
+        thumbnailPath,
         durationSeconds,
         uploadDate: DateTime.now(),
         isPublished: false,
