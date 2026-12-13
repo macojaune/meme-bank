@@ -10,6 +10,9 @@ import { MigrationRunner } from '@adonisjs/lucid/migration'
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
+import Category from '#models/category'
+import Person from '#models/person'
+import Tag from '#models/tag'
 import User from '#models/user'
 import Video from '#models/video'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
@@ -336,6 +339,14 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
   test('creates two distinct private clips then lets only their owner publish', async ({
     assert,
   }) => {
+    const category = await Category.create({ name: 'Réaction', slug: 'reaction' })
+    const tag = await Tag.create({ name: 'Étonnement', slug: 'etonnement' })
+    const person = await Person.create({ name: 'Personne fictive' })
+    await source
+      .related('categories')
+      .attach({ [category.id]: { id: randomUUID(), display_order: 3 } })
+    await source.related('tags').attach({ [tag.id]: { id: randomUUID() } })
+    await source.related('persons').attach({ [person.id]: { notes: 'Note propre à la source' } })
     const first = { startMs: 350, endMs: 1190, title: 'Première réplique' }
     const second = { startMs: 2350, endMs: 3270, title: 'Deuxième réplique' }
     const key = randomUUID()
@@ -380,7 +391,19 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
       assert.equal(video.title, selection.title)
       assert.isFalse(video.isPublished)
       assert.isTrue(video.skipAutoTranscription)
-      assert.isNull(video.region)
+      assert.equal(video.region, source.region)
+      const categories = await db
+        .from('video_categories')
+        .where('video_id', id)
+        .select('category_id', 'display_order')
+      assert.deepEqual(categories, [{ category_id: category.id, display_order: 3 }])
+      assert.deepEqual(await db.from('video_tags').where('video_id', id).select('tag_id'), [
+        { tag_id: tag.id },
+      ])
+      assert.deepEqual(
+        await db.from('video_persons').where('video_id', id).select('person_id', 'notes'),
+        [{ person_id: person.id, notes: null }]
+      )
       assert.equal(video.remixedFromVideoId, source.id)
       assert.lengthOf(await VideoTranscription.query().where('video_id', id), 0)
       const path = '/api/v1/videos/' + id
@@ -432,6 +455,21 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     assert.equal(open.status, 200)
     assert.deepEqual([...new Set(colors(Buffer.from(await open.arrayBuffer())))], ['red'])
 
+    await privateClip.merge({ region: 'martinique' }).save()
+    await privateClip.related('categories').detach()
+    const child = await memberSession.submit(privateClip, {
+      title: 'Nouvelle version',
+      startMs: 0,
+      endMs: 500,
+    })
+    const nested = await waitFor(((await child.json()) as Remix).id, 'ready')
+    const descendant = await Video.findOrFail(nested.videoId!)
+    assert.equal(descendant.region, 'martinique')
+    assert.isEmpty(await descendant.related('categories').query())
+    const descendantPersons = await descendant.related('persons').query().firstOrFail()
+    assert.equal(descendantPersons.id, person.id)
+    const sourceCategories = await source.related('categories').query().firstOrFail()
+    assert.equal(sourceCategories.id, category.id)
     await source.merge({ isPublished: false }).save()
     const hidden = await memberSession.request('/api/v1/videos/' + a.videoId + '/details')
     assert.isNull(((await hidden.json()) as { source: object | null }).source)
@@ -439,6 +477,12 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     const withoutSource = await Video.findOrFail(a.videoId!)
     assert.isNull(withoutSource.remixedFromVideoId)
     assert.isTrue(withoutSource.isPublished)
+    const withoutSourceCategories = await withoutSource.related('categories').query().firstOrFail()
+    assert.equal(withoutSourceCategories.id, category.id)
+    const withoutSourceTags = await withoutSource.related('tags').query().firstOrFail()
+    assert.equal(withoutSourceTags.id, tag.id)
+    const withoutSourcePersons = await withoutSource.related('persons').query().firstOrFail()
+    assert.equal(withoutSourcePersons.id, person.id)
   }).timeout(60_000)
 
   test('rejects bounds beyond the stored media duration without creating a video', async ({
@@ -1054,6 +1098,14 @@ test.group('Meme remixes — isolated HTTP, storage and worker', (group) => {
     assert.lengthOf(rows, 1)
     assert.equal(rows[0].status, 'ready', rows[0].error)
     const draft = await Video.findOrFail(rows[0].video_id)
+    const original = await Video.findOrFail(rows[0].source_video_id)
+    assert.equal(draft.region, original.region)
+    const draftPersons = await draft.related('persons').query().firstOrFail()
+    assert.equal(draftPersons.name, 'Invité de démonstration')
+    const draftCategories = await draft.related('categories').query().firstOrFail()
+    assert.equal(draftCategories.slug, 'interview')
+    const draftTags = await draft.related('tags').query().firstOrFail()
+    assert.equal(draftTags.slug, 'le-carbet')
     assert.isFalse(draft.isPublished)
     const denied = await memberSession.request('/api/v1/videos/' + draft.id + '/media')
     assert.equal(denied.status, 404)

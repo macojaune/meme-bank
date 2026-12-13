@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto'
+import Category from '#models/category'
+import Person from '#models/person'
+import Tag from '#models/tag'
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
 import Video from '#models/video'
 import User from '#models/user'
@@ -18,6 +22,21 @@ export default class RemixSeeder extends BaseSeeder {
       })
       .first()
     if (!source) return
+
+    const category = await Category.firstOrCreate({ slug: 'interview' }, { name: 'Interview' })
+    const tag = await Tag.firstOrCreate({ slug: 'le-carbet' }, { name: 'Le Carbet' })
+    const person = await Person.firstOrCreate({ name: 'Invité de démonstration' })
+    const insert = this.client.getWriteClient()
+    for (const [table, column, value] of [
+      ['video_categories', 'category_id', category.id],
+      ['video_tags', 'tag_id', tag.id],
+      ['video_persons', 'person_id', person.id],
+    ]) {
+      await insert(table)
+        .insert({ id: randomUUID(), video_id: source.id, [column]: value, created_at: new Date() })
+        .onConflict(['video_id', column])
+        .ignore()
+    }
 
     const result = await reserveRemix(owner.id, source.id, '08987349-82f3-4f71-a003-2ccdc85f0bae', {
       title: 'Exemple de remix privé · Le regard',
