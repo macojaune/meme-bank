@@ -90,6 +90,11 @@
   padding-block: 16px;
 }
 
+.viewer-layout[data-panel='details'] .viewer-rail {
+  height: min(42dvh, calc(100dvh - 12rem));
+  padding-block: 10px;
+}
+
 .viewer-layout[data-panel='remix'] .viewer-rail,
 .viewer-layout[data-panel='edit-video'] .viewer-rail {
   height: 55dvh;

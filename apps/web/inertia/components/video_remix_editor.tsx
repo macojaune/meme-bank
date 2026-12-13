@@ -3,7 +3,8 @@ import { Button } from '~/components/motion/button/base'
 import { Input } from '~/components/motion/input'
 
 import { router } from '@inertiajs/react'
-import { Pause, Repeat2 } from 'lucide-react'
+import CoverPreview from './remix/cover_preview'
+import { Pause, Play, Repeat2 } from 'lucide-react'
 import Timeline, { timeLabel } from './remix/timeline'
 import CropEditor from './remix/crop_editor'
 import { originalCrop } from './remix/crop_geometry'
@@ -30,14 +31,14 @@ function csrfToken() {
 
 async function submitRender(
   videoId: string,
-  editOriginal: boolean,
+  operation: 'cover' | 'edits' | 'remixes',
   body: string,
   key: string,
   signal: AbortSignal
 ) {
   const endpoint = `/api/v1/videos/${videoId}`
   const send = () =>
-    fetch(`${endpoint}/${editOriginal ? 'edits' : 'remixes'}`, {
+    fetch(`${endpoint}/${operation}`, {
       method: 'POST',
       credentials: 'same-origin',
       redirect: 'error',
@@ -77,7 +78,10 @@ type Action =
   | {
       type: 'edit'
       mediaVersion: string
-      onSaved: (signal: AbortSignal) => Promise<void>
+      coverVersion: string
+      coverPicker: boolean
+      thumbnailPath: string | null
+      onSaved: (signal: AbortSignal, coverOnly: boolean) => Promise<void>
       onBusyChange: (busy: boolean) => void
     }
 
@@ -92,8 +96,13 @@ export default function VideoRemixEditor({
 }) {
   const editOriginal = action.type === 'edit'
   const sourceTitle = editOriginal ? '' : action.title
-  const headingText = editOriginal ? 'Modifier la vidéo' : 'Créer un remix'
-  const playback = useRemixPlayer(player, videoId, editOriginal)
+  const picker = editOriginal && action.coverPicker
+  const headingText = picker
+    ? 'Choisir la couverture'
+    : editOriginal
+      ? 'Modifier la vidéo'
+      : 'Créer un remix'
+  const playback = useRemixPlayer(player, videoId, editOriginal, picker)
   const { media, bounds, mediaError, previewing } = playback
   const heading = useRef<HTMLHeadingElement>(null)
   const [invalidTime, setInvalidTime] = useState(false)
@@ -114,15 +123,17 @@ export default function VideoRemixEditor({
   const replacing = editOriginal && job?.status === 'ready'
   const onSaved = editOriginal ? action.onSaved : undefined
   const onBusyChange = editOriginal ? action.onBusyChange : undefined
-  const changed =
+  const mediaChanged =
     media &&
     crop &&
     (bounds.startMs > 0 ||
       bounds.endMs !== media.duration ||
       crop.width !== media.width ||
-      crop.height !== media.height ||
-      coverMs !== undefined)
-  const canSave = canPreview && (editOriginal ? changed : !!title.trim())
+      crop.height !== media.height)
+  const coverOnly = editOriginal && !mediaChanged
+  const canSave = coverOnly
+    ? !!media && coverMs !== undefined && !invalidTime && !mediaError
+    : canPreview && (editOriginal || !!title.trim())
 
   useEffect(() => {
     onBusyChange?.(submitting || (!pollError && (activeJob || replacing)))
@@ -131,11 +142,11 @@ export default function VideoRemixEditor({
   useEffect(() => {
     if (!replacing || !onSaved || pollError) return
     const controller = new AbortController()
-    void onSaved(controller.signal).catch(() => {
+    void onSaved(controller.signal, coverOnly).catch(() => {
       if (!controller.signal.aborted) setPollError(true)
     })
     return () => controller.abort()
-  }, [replacing, onSaved, pollError])
+  }, [replacing, onSaved, pollError, coverOnly])
 
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
@@ -207,15 +218,20 @@ export default function VideoRemixEditor({
     playback.pause()
     if (
       editOriginal &&
+      !coverOnly &&
       !window.confirm('Remplacer la vidéo actuelle par ce montage ? Cette action est irréversible.')
     )
       return
-    const body = JSON.stringify({
-      ...bounds,
-      crop,
-      coverMs,
-      ...(editOriginal ? { mediaVersion: action.mediaVersion } : { title: title.trim() }),
-    })
+    const body = JSON.stringify(
+      coverOnly
+        ? { coverVersion: action.coverVersion, coverMs, endMs: bounds.endMs }
+        : {
+            ...bounds,
+            crop,
+            coverMs,
+            ...(editOriginal ? { mediaVersion: action.mediaVersion } : { title: title.trim() }),
+          }
+    )
     if (submission.current?.body !== body) submission.current = { key: crypto.randomUUID(), body }
 
     const controller = new AbortController()
@@ -225,7 +241,7 @@ export default function VideoRemixEditor({
     try {
       const response = await submitRender(
         videoId,
-        editOriginal,
+        coverOnly ? 'cover' : editOriginal ? 'edits' : 'remixes',
         body,
         submission.current.key,
         controller.signal
@@ -279,39 +295,53 @@ export default function VideoRemixEditor({
             <p role="status">Chargement de la vidéo…</p>
           ) : (
             <>
-              <Timeline
-                editOriginal={editOriginal}
-                src={media.src}
-                duration={media.duration}
-                bounds={bounds}
-                onChange={playback.changeBounds}
-                onSeek={playback.seek}
-                position={playback.position}
-                frames={playback.frames}
-                segments={playback.segments}
-                onInvalid={setInvalidTime}
-              />
+              {!picker && (
+                <Timeline
+                  editOriginal={editOriginal}
+                  src={media.src}
+                  duration={media.duration}
+                  bounds={bounds}
+                  onChange={playback.changeBounds}
+                  onSeek={playback.seek}
+                  position={playback.position}
+                  frames={playback.frames}
+                  segments={playback.segments}
+                  onInvalid={setInvalidTime}
+                />
+              )}
               <Button
                 type="button"
-                disabled={!canPreview}
+                disabled={!picker && !canPreview}
                 onClick={() => void playback.togglePreview()}
                 className={buttonClass + ' w-full gap-2'}
               >
-                {previewing ? <Pause size={16} /> : <Repeat2 size={16} />}
-                {previewing ? 'Mettre en pause' : 'Prévisualiser en boucle'}
+                {previewing ? (
+                  <Pause size={16} />
+                ) : picker ? (
+                  <Play size={16} />
+                ) : (
+                  <Repeat2 size={16} />
+                )}
+                {previewing
+                  ? 'Mettre en pause'
+                  : picker
+                    ? 'Lire la vidéo'
+                    : 'Prévisualiser en boucle'}
               </Button>
               {playback.playError && <p role="alert">{playback.playError}</p>}
-              <CropEditor
-                player={player}
-                crop={crop}
-                disabled={submitting}
-                previewing={previewing}
-                onChange={(next) => {
-                  playback.pause()
-                  setSelected(next)
-                }}
-              />
-              {!validCrop(crop) && (
+              {!picker && (
+                <CropEditor
+                  player={player}
+                  crop={crop}
+                  disabled={submitting}
+                  previewing={previewing}
+                  onChange={(next) => {
+                    playback.pause()
+                    setSelected(next)
+                  }}
+                />
+              )}
+              {!picker && !validCrop(crop) && (
                 <p role="alert">Ce format ne convient pas à la définition de cette vidéo.</p>
               )}
               <section className="space-y-1 border-t-2 border-black pt-2">
@@ -321,11 +351,16 @@ export default function VideoRemixEditor({
                   </label>
                   <button
                     type="button"
-                    className="py-1 text-xs font-bold underline underline-offset-2 disabled:opacity-50"
+                    className={buttonClass}
                     disabled={
-                      playback.position < bounds.startMs || playback.position >= bounds.endMs
+                      playback.position < bounds.startMs ||
+                      (playback.position >= bounds.endMs && bounds.endMs !== media.duration)
                     }
-                    onClick={() => selectCover(playback.position)}
+                    onClick={() => {
+                      playback.pause()
+                      const video = player.current
+                      selectCover(video ? Math.floor(video.currentTime * 1000) : playback.position)
+                    }}
                   >
                     Utiliser l’image affichée
                   </button>
@@ -336,8 +371,8 @@ export default function VideoRemixEditor({
                     type="range"
                     min={bounds.startMs}
                     max={bounds.endMs - 1}
-                    value={coverMs ?? bounds.startMs}
-                    aria-valuetext={coverMs === undefined ? 'Automatique' : timeLabel(coverMs)}
+                    value={coverMs ?? clamp(playback.position, bounds.startMs, bounds.endMs - 1)}
+                    aria-valuetext={timeLabel(coverMs ?? playback.position)}
                     className="h-8 min-w-0 flex-1 accent-black"
                     onChange={(e) => selectCover(e.currentTarget.valueAsNumber)}
                     onKeyDown={(e) => {
@@ -350,7 +385,7 @@ export default function VideoRemixEditor({
                       const direction = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : -1
                       const next = nextBoundary(
                         playback.frames,
-                        coverMs ?? bounds.startMs,
+                        coverMs ?? playback.position,
                         direction,
                         bounds.endMs
                       )
@@ -358,15 +393,36 @@ export default function VideoRemixEditor({
                     }}
                   />
                   <span className="text-xs font-bold tabular-nums">
-                    {coverMs === undefined ? 'Auto' : timeLabel(coverMs)}
+                    {timeLabel(coverMs ?? playback.position)}
                   </span>
                 </div>
+                {coverMs !== undefined ? (
+                  <CoverPreview
+                    src={media.src}
+                    crop={crop}
+                    time={coverMs}
+                    onReset={() => setCover(undefined)}
+                  />
+                ) : editOriginal && action.thumbnailPath ? (
+                  <div className="flex items-center gap-3 text-xs font-bold">
+                    <img
+                      alt=""
+                      className="h-16 w-24 bg-black object-contain"
+                      src={action.thumbnailPath}
+                    />
+                    Couverture actuelle
+                  </div>
+                ) : (
+                  <p className="text-xs">Couverture automatique</p>
+                )}
               </section>
             </>
           )}
           {editOriginal ? (
             <p className="border-t-2 border-black pt-3 text-xs">
-              Tu remplaces la vidéo sur cette fiche. Son lien et ses remix restent inchangés.
+              {coverOnly
+                ? 'Seule la couverture change. La vidéo reste intacte.'
+                : 'Tu remplaces la vidéo sur cette fiche. Son lien et ses remix restent inchangés.'}
             </p>
           ) : (
             <>
@@ -390,27 +446,35 @@ export default function VideoRemixEditor({
           >
             {submitting
               ? 'Envoi…'
-              : editOriginal
-                ? 'Remplacer la vidéo'
-                : 'Enregistrer le brouillon'}
+              : coverOnly
+                ? 'Enregistrer la couverture'
+                : editOriginal
+                  ? 'Remplacer la vidéo'
+                  : 'Enregistrer le brouillon'}
           </Button>
         </fieldset>
       )}
       {(activeJob || replacing) && !pollError && (
         <p role="status">
-          {editOriginal
-            ? 'Mise à jour de la vidéo…'
-            : job?.status === 'queued'
-              ? 'Extrait en attente…'
-              : 'Création de l’extrait…'}
+          {coverOnly
+            ? 'Enregistrement de la couverture…'
+            : editOriginal
+              ? 'Mise à jour de la vidéo…'
+              : job?.status === 'queued'
+                ? 'Extrait en attente…'
+                : 'Création de l’extrait…'}
         </p>
       )}
       {pollError && (
         <div>
           <p role="alert">
-            {replacing
-              ? 'Vidéo modifiée. Impossible de recharger la fiche.'
-              : 'Suivi du montage interrompu.'}
+            {coverOnly
+              ? replacing
+                ? 'Couverture enregistrée. Impossible de recharger la fiche.'
+                : 'Suivi de la couverture interrompu.'
+              : replacing
+                ? 'Vidéo modifiée. Impossible de recharger la fiche.'
+                : 'Suivi du montage interrompu.'}
           </p>
           <Button type="button" onClick={() => setPollError(false)} className={buttonClass}>
             {replacing ? 'Recharger la fiche' : 'Reprendre le suivi'}

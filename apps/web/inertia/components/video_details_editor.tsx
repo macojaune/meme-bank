@@ -14,6 +14,7 @@ export interface VideoDetails {
   canDelete: boolean
   canEditVideo: boolean
   mediaVersion: string
+  coverVersion: string
   canCreateCategory: boolean
   persons: { id: string; name: string; socialMediaHandle: string | null; platform: string | null }[]
   categories: Category[]
@@ -50,11 +51,13 @@ export default function VideoDetailsEditor<T extends VideoDetails>({
   onSave,
   onCancel,
   onEditVideo,
+  thumbnailPath,
 }: {
   details: T
   onSave: (updated: T) => void
   onCancel: () => void
-  onEditVideo?: () => void
+  thumbnailPath?: string | null
+  onEditVideo?: (coverOnly: boolean) => void
 }) {
   const [title, setTitle] = useState(details.title)
   const [region, setRegion] = useState(details.region ?? '')
@@ -125,9 +128,25 @@ export default function VideoDetailsEditor<T extends VideoDetails>({
     >
       <fieldset disabled={saving} className="space-y-4">
         {details.canEditVideo && onEditVideo && (
-          <Button type="button" className="viewer-action w-full" onClick={onEditVideo}>
-            Modifier la vidéo
-          </Button>
+          <div className="space-y-2">
+            <Button
+              type="button"
+              className="viewer-action w-full"
+              onClick={() => onEditVideo(true)}
+            >
+              {thumbnailPath && (
+                <img className="h-9 w-14 bg-black object-contain" src={thumbnailPath} alt="" />
+              )}
+              Choisir la couverture
+            </Button>
+            <Button
+              type="button"
+              className="viewer-action w-full"
+              onClick={() => onEditVideo(false)}
+            >
+              Modifier la vidéo
+            </Button>
+          </div>
         )}
         <Input
           label="Titre"

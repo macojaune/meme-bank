@@ -68,12 +68,15 @@ async function saveThumbnail(video: Video, jpeg: Buffer) {
 export async function completeVideoMedia(video: Video, gaps: MediaGaps, regenerate = false) {
   const changed = { duration: false, thumbnail: false }
   if (!gaps.duration && !gaps.thumbnail && !regenerate) return changed
-  const selection = video.filePath.startsWith('videos/edits/')
-    ? await db
-        .from('video_edits')
-        .where({ video_id: video.id, output_path: video.filePath, status: 'ready' })
-        .first()
-    : await db.from('video_remixes').where({ video_id: video.id, status: 'ready' }).first()
+  // The latest successful cover selection belongs to this exact media file.
+  const selection =
+    (await db
+      .from('video_edits')
+      .where({ video_id: video.id, output_path: video.filePath, status: 'ready' })
+      .orderBy('created_at', 'desc')
+      .orderBy('updated_at', 'desc')
+      .first()) ??
+    (await db.from('video_remixes').where({ video_id: video.id, status: 'ready' }).first())
   const cover = coverPosition(selection)
   const thumbnail = gaps.thumbnail || (regenerate && cover === undefined)
   if (!gaps.duration && !thumbnail) return changed

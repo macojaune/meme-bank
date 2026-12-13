@@ -45,6 +45,7 @@ export default class HttpExceptionHandler extends ExceptionHandler {
         (ctx.request.method() === 'DELETE' && endpoint === '/videos/:id') ||
         (ctx.request.method() === 'POST' && endpoint === '/api/v1/videos/:id/remixes') ||
         (ctx.request.method() === 'POST' && endpoint === '/api/v1/videos/:id/edits') ||
+        (ctx.request.method() === 'POST' && endpoint === '/api/v1/videos/:id/cover') ||
         (ctx.request.method() === 'POST' && endpoint === '/api/v1/videos/:videoId/transcription') ||
         endpoint?.startsWith('/settings/') ||
         endpoint === '/api/v1/videos/:id/like' ||

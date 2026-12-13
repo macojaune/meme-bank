@@ -12,7 +12,8 @@ type Media = { src: string; width: number; height: number; duration: number }
 export function useRemixPlayer(
   player: RefObject<HTMLVideoElement | null>,
   videoId: string,
-  editOriginal: boolean
+  editOriginal: boolean,
+  coverPicker: boolean
 ) {
   const [media, setMedia] = useState<Media | null>(null)
   const [mediaError, setMediaError] = useState('')
@@ -25,6 +26,7 @@ export function useRemixPlayer(
   const preview = useRef<Bounds | null>(null)
 
   useEffect(() => {
+    if (coverPicker) return
     const controller = new AbortController()
     void fetch(`/api/v1/videos/${videoId}/transcription`, {
       signal: controller.signal,
@@ -38,7 +40,7 @@ export function useRemixPlayer(
       })
       .catch(() => {}) // A transcript is optional.
     return () => controller.abort()
-  }, [videoId])
+  }, [videoId, coverPicker])
 
   useEffect(() => {
     if (!media) return
@@ -84,8 +86,10 @@ export function useRemixPlayer(
         ? { startMs: 0, endMs: duration }
         : initialBounds(currentTime * 1000, duration)
       setBounds(selection)
-      setPosition(selection.startMs)
-      video.currentTime = selection.startMs / 1000
+      setPosition(
+        editOriginal ? clamp(Math.floor(currentTime * 1000), 0, duration - 1) : selection.startMs
+      )
+      if (!editOriginal) video.currentTime = selection.startMs / 1000
     }
 
     const cancelFrame = () => {
@@ -201,7 +205,7 @@ export function useRemixPlayer(
     setPlayError('')
     preview.current = bounds
     setPreviewing(true)
-    video.currentTime = bounds.startMs / 1000
+    if (!coverPicker || video.ended) video.currentTime = bounds.startMs / 1000
     try {
       await video.play()
     } catch {
