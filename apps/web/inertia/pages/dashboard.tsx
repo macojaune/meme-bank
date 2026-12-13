@@ -7,6 +7,7 @@ import VideoModal from '../components/video_modal'
 import RaycastAccess from '../components/raycast_access'
 import PointsToast from '../components/points_toast'
 import { deleteVideo } from '../utils/delete_video'
+import { isCollectionTab } from '../../shared/video_collection'
 
 interface DashboardProps {
   auth: { user: { id: string } }
@@ -18,13 +19,7 @@ interface DashboardProps {
 export default function Dashboard({ auth, stats, videos, likedVideos }: DashboardProps) {
   const { url } = usePage()
   const requested = new URLSearchParams(url.split('?')[1]).get('tab')
-  const tab =
-    requested === 'remixes' ||
-    requested === 'drafts' ||
-    requested === 'favorites' ||
-    requested === 'account'
-      ? requested
-      : 'videos'
+  const tab = isCollectionTab(requested) ? requested : 'videos'
   const [selection, setSelection] = useState<string | null>(null)
   const sections = {
     videos: { items: videos, empty: 'Tu n’as pas encore ajouté de vidéo.' },
@@ -32,7 +27,7 @@ export default function Dashboard({ auth, stats, videos, likedVideos }: Dashboar
     drafts: { items: videos.filter((v) => !v.isPublished), empty: 'Tu n’as aucun brouillon.' },
     favorites: { items: likedVideos, empty: 'Les mèmes que tu aimes apparaîtront ici.' },
   }
-  const section = tab === 'account' ? null : sections[tab]
+  const section = requested === 'account' ? null : sections[tab]
   const activeVideos = section?.items ?? []
 
   return (
@@ -112,7 +107,7 @@ export default function Dashboard({ auth, stats, videos, likedVideos }: Dashboar
         onNavigate={setSelection}
         userId={auth.user.id}
         onClose={() => setSelection(null)}
-        onDelete={deleteVideo}
+        onDelete={(id) => deleteVideo(id, { tab, onDeleted: () => setSelection(null) })}
         onDetailsChange={() => {
           router.reload({ only: ['videos', 'likedVideos'] })
         }}

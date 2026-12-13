@@ -59,7 +59,7 @@ test.group('Explorer', () => {
   })
 })
 
-test('cancel leaves the video intact and acceptance sends exactly one delete request', async ({
+test('deletion asks once and keeps the collection tab and scroll only after confirmation', async ({
   assert,
   cleanup,
 }) => {
@@ -75,7 +75,7 @@ test('cancel leaves the video intact and acceptance sends exactly one delete req
 
   let accept = false
   let confirmations = 0
-  const requests: string[] = []
+  const requests: Parameters<typeof router.delete>[] = []
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
@@ -85,14 +85,29 @@ test('cancel leaves the video intact and acceptance sends exactly one delete req
       },
     },
   })
-  router.delete = (url: unknown) => {
-    requests.push(String(url))
+  router.delete = (...args: Parameters<typeof originalDelete>) => {
+    requests.push(args)
   }
-  deleteVideo('example')
+  const onDeleted = () => {}
+  const collection = { tab: 'drafts', onDeleted } as const
+  deleteVideo('example', collection)
   assert.equal(confirmations, 1)
   assert.isEmpty(requests)
   accept = true
-  deleteVideo('example')
+  deleteVideo('example', collection)
   assert.equal(confirmations, 2)
-  assert.deepEqual(requests, ['/videos/example'])
+  assert.lengthOf(requests, 1)
+  const [url, options] = requests[0]
+  assert.equal(url, '/videos/example')
+  assert.deepEqual(options?.data, { collectionTab: 'drafts' })
+  assert.isTrue(options?.preserveScroll)
+  assert.isTrue(options?.preserveState)
+  assert.strictEqual(options?.onSuccess, onDeleted)
+
+  deleteVideo('from-gallery')
+  assert.equal(confirmations, 3)
+  assert.lengthOf(requests, 2)
+  assert.equal(requests[1][0], '/videos/from-gallery')
+  assert.isFalse(requests[1][1]?.preserveState)
+  assert.isUndefined(requests[1][1]?.onSuccess)
 })

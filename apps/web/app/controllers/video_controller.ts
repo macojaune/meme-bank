@@ -11,6 +11,7 @@ import logger from '@adonisjs/core/services/logger'
 import emitter from '@adonisjs/core/services/emitter'
 import { validatedVideo, persistWebUpload, dispatchWebVideoUpload } from '#services/video_upload'
 import VideoDownloaded from '#events/video_downloaded'
+import { collectionPaths, isCollectionTab } from '../../shared/video_collection.js'
 
 export default class VideoUploadController {
   async upload({ request, response, auth, session }: HttpContext) {
@@ -112,7 +113,7 @@ export default class VideoUploadController {
   /**
    * Delete a video
    */
-  async delete({ params, response, auth }: HttpContext) {
+  async delete({ params, response, auth, request }: HttpContext) {
     const user = auth.user!
     return db.transaction(async (client) => {
       const video = await Video.query({ client }).where('id', params.id).forUpdate().first()
@@ -125,7 +126,8 @@ export default class VideoUploadController {
       await video.delete()
 
       logger.info({ videoId: video.id, actorId: user.id, ownerId: video.userId }, 'Video deleted')
-      return response.redirect('/gallery')
+      const tab = request.input('collectionTab')
+      return response.redirect(isCollectionTab(tab) ? collectionPaths[tab] : '/gallery')
     })
   }
 
