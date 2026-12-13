@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link, router } from '@inertiajs/react'
-import { Check, Pencil } from 'lucide-react'
+import { Check, Pencil, Plus } from 'lucide-react'
 import { Button } from '~/components/motion/button/base'
 import { categoryTagClass } from './category_picker'
 import ReportVideo from './report_video'
@@ -17,13 +17,16 @@ interface Transcription {
   confidence: number | null
   revisionNumber: number
   pointsAwarded: number
+  canAdd: boolean
 }
 
 function TranscriptionSection({
   videoId,
+  mediaVersion,
   skipAutoTranscription,
 }: {
   videoId: string
+  mediaVersion: string
   skipAutoTranscription?: boolean
 }) {
   const [transcription, setTranscription] = useState<Transcription | null>(null)
@@ -33,6 +36,11 @@ function TranscriptionSection({
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [correctionReason, setCorrectionReason] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [conflict, setConflict] = useState<Transcription | null>(null)
+  const [added, setAdded] = useState(false)
+  const endpoint = `/api/v1/videos/${videoId}/transcription`
 
   useEffect(() => {
     const controller = new AbortController()
@@ -40,19 +48,19 @@ function TranscriptionSection({
       setLoading(true)
       setFailed(false)
       try {
-        const response = await fetch(`/api/v1/videos/${videoId}/transcription`, {
+        const response = await fetch(endpoint, {
           signal: controller.signal,
           redirect: 'error',
         })
         if (response.status === 404) {
-          setTranscription(null)
+          if (!controller.signal.aborted) setTranscription(null)
           return
         }
         if (!response.ok) throw new Error('Transcription unavailable')
         const { data } = await response.json()
         if (!controller.signal.aborted) {
           setTranscription(data)
-          setEditedText(data.text)
+          setEditedText(data.canAdd ? '' : data.text)
         }
       } catch {
         if (!controller.signal.aborted) setFailed(true)
@@ -62,25 +70,84 @@ function TranscriptionSection({
     }
     void load()
     return () => controller.abort()
-  }, [videoId, attempt])
+  }, [endpoint, attempt])
 
-  const hasChanges = () => editedText.trim() !== transcription?.text.trim()
+  const creating = !transcription || transcription.canAdd
+  const canSave =
+    !saving &&
+    !conflict &&
+    !!editedText.trim() &&
+    (creating || editedText.trim() !== transcription.text.trim())
 
-  const submitCorrection = () => {
-    if (!editedText.trim() || !hasChanges()) return
+  function cancel() {
+    const current = conflict ?? transcription
+    setTranscription(current)
+    setEditedText(current && !current.canAdd ? current.text : '')
+    setIsEditing(false)
+    setCorrectionReason('')
+    setError('')
+    setConflict(null)
+  }
 
-    router.post(
-      `/api/v1/videos/${videoId}/transcription/correct`,
-      { text: editedText, reason: correctionReason },
-      {
-        preserveState: true,
-        onSuccess: () => {
-          setIsEditing(false)
-          setCorrectionReason('')
-          setAttempt((value) => value + 1)
+  async function submit() {
+    if (!canSave) return
+    setSaving(true)
+    setError('')
+    if (!creating) {
+      router.post(
+        endpoint + '/correct',
+        { text: editedText, reason: correctionReason },
+        {
+          preserveState: true,
+          preserveScroll: true,
+          onSuccess: () => {
+            setIsEditing(false)
+            setCorrectionReason('')
+            setAttempt((value) => value + 1)
+          },
+          onFinish: () => setSaving(false),
+        }
+      )
+      return
+    }
+
+    try {
+      const csrf = document.cookie.split('; ').find((cookie) => cookie.startsWith('XSRF-TOKEN='))
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'X-XSRF-TOKEN': decodeURIComponent(csrf?.slice('XSRF-TOKEN='.length) ?? ''),
         },
+        body: JSON.stringify({ text: editedText.trim(), mediaVersion }),
+      })
+      if (response.status === 401 || response.status === 419) {
+        setError('Ta session a expiré. Copie ton texte avant de te reconnecter.')
+        return
       }
-    )
+      if (response.status === 404) {
+        setError('Cette vidéo n’est plus disponible.')
+        return
+      }
+      if (response.status === 409 || response.status === 422) {
+        const { message, data } = await response.json()
+        setError(message)
+        if (data) setConflict(data)
+        return
+      }
+      if (!response.ok) throw new Error('Transcription unavailable')
+      const { data } = await response.json()
+      setTranscription(data)
+      setEditedText(data.text)
+      setIsEditing(false)
+      setAdded(true)
+    } catch {
+      setError('Impossible d’enregistrer la transcription. Réessaie.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   if (loading) {
@@ -100,87 +167,121 @@ function TranscriptionSection({
         Recharger la transcription
       </button>
     )
-  if (!transcription) {
+  const pending = !transcription && !skipAutoTranscription
+  if (creating && !isEditing) {
     return (
-      <div className="border-t-2 border-black pt-3">
-        <p className="font-bold uppercase text-sm">
-          {skipAutoTranscription ? 'Aucune transcription' : 'Transcription en cours...'}
-        </p>
+      <div className="space-y-3 border-t-2 border-black pt-3">
+        <h3 className="font-bold uppercase text-sm">
+          {pending ? 'Transcription en cours…' : 'Aucune transcription'}
+        </h3>
+        {!pending && (
+          <Button type="button" className="viewer-action" onClick={() => setIsEditing(true)}>
+            <Plus size={16} aria-hidden />
+            Ajouter une transcription
+          </Button>
+        )}
       </div>
     )
   }
 
   return (
     <div className="border-t-2 border-black pt-3">
-      <div className="flex justify-between items-center mb-3 border-b-2 border-black pb-2">
-        <h3 className="font-black uppercase text-sm">TRANSCRIPTION</h3>
-        <div className="flex items-center gap-2">
-          <span className="px-2 py-1 bg-[#95edf1] text-black text-xs font-bold uppercase">
-            {transcription.language}
-          </span>
-          {transcription.pointsAwarded > 0 && (
-            <span className="px-2 py-1 bg-green-400 text-black text-xs font-bold uppercase border-2 border-black">
-              +{transcription.pointsAwarded} PTS
+      <div className="flex flex-wrap justify-between items-center mb-3 gap-2">
+        <h3 className="font-black uppercase text-sm">
+          {creating ? 'Ajouter une transcription' : 'Transcription'}
+        </h3>
+        {!creating && (
+          <div className="flex items-center gap-2">
+            <span className="px-2 py-1 bg-[#95edf1] text-black text-xs font-bold uppercase">
+              {transcription.language}
             </span>
-          )}
-        </div>
+            {transcription.pointsAwarded > 0 && (
+              <span className="px-2 py-1 bg-green-400 text-black text-xs font-bold uppercase border-2 border-black">
+                +{transcription.pointsAwarded} PTS
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {isEditing ? (
         <div className="space-y-3">
           <textarea
-            aria-label="Transcription corrigée"
+            autoFocus
+            disabled={saving}
+            aria-label={creating ? 'Texte de la transcription' : 'Transcription corrigée'}
             value={editedText}
             onChange={(e) => setEditedText(e.target.value)}
             className="w-full h-40 p-3 border-4 border-black bg-white focus:bg-yellow-50 focus:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] outline-none text-base font-medium resize-none"
-            placeholder="Corrigez la transcription..."
+            placeholder={
+              creating ? 'Écris ce que tu entends dans la vidéo…' : 'Corrige la transcription…'
+            }
           />
-          <input
-            type="text"
-            aria-label="Raison de la correction"
-            value={correctionReason}
-            onChange={(e) => setCorrectionReason(e.target.value)}
-            className="w-full p-3 border-4 border-black bg-white focus:bg-yellow-50 focus:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] outline-none text-base font-medium"
-            placeholder="Raison de la correction (optionnel)"
-          />
+          {!creating && (
+            <input
+              disabled={saving}
+              type="text"
+              aria-label="Raison de la correction"
+              value={correctionReason}
+              onChange={(e) => setCorrectionReason(e.target.value)}
+              className="w-full p-3 border-4 border-black bg-white focus:bg-yellow-50 focus:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] outline-none text-base font-medium"
+              placeholder="Raison de la correction (optionnel)"
+            />
+          )}
+          {error && (
+            <p role="alert" className="text-sm font-bold text-red-800">
+              {error}
+            </p>
+          )}
+          {conflict && (
+            <blockquote className="whitespace-pre-wrap break-words border-l-4 border-black pl-3">
+              {conflict.text}
+            </blockquote>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              onClick={submitCorrection}
-              disabled={!hasChanges()}
+              onClick={submit}
+              disabled={!canSave}
               className="viewer-action viewer-remix"
             >
               <Check size={16} aria-hidden />
-              SOUMETTRE (+10 PTS)
+              {saving ? 'Enregistrement…' : creating ? 'Enregistrer' : 'Soumettre (+10 pts)'}
             </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                setIsEditing(false)
-                setEditedText(transcription.text)
-                setCorrectionReason('')
-              }}
-              className="viewer-action"
-            >
-              ANNULER
+            <Button type="button" onClick={cancel} disabled={saving} className="viewer-action">
+              {conflict ? 'Voir la version enregistrée' : 'Annuler'}
             </Button>
           </div>
         </div>
       ) : (
-        <>
-          <p className="whitespace-pre-wrap break-words font-medium text-base leading-relaxed mb-4">
-            {transcription.text}
-          </p>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-black pt-3">
-            <span className="text-xs font-bold text-gray-500 uppercase">
-              Révision nº {transcription.revisionNumber}
-            </span>
-            <Button type="button" onClick={() => setIsEditing(true)} className="viewer-action">
-              <Pencil size={16} aria-hidden />
-              CORRIGER (+10 PTS)
-            </Button>
-          </div>
-        </>
+        transcription && (
+          <>
+            {added && (
+              <p role="status" className="mb-2 text-sm font-bold">
+                Transcription enregistrée.
+              </p>
+            )}
+            <p className="whitespace-pre-wrap break-words font-medium text-base leading-relaxed mb-4">
+              {transcription.text}
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-black pt-3">
+              <span className="text-xs font-bold text-gray-500 uppercase">
+                Révision nº {transcription.revisionNumber}
+              </span>
+              <Button
+                type="button"
+                onClick={() => {
+                  setAdded(false)
+                  setIsEditing(true)
+                }}
+                className="viewer-action"
+              >
+                <Pencil size={16} aria-hidden />
+                CORRIGER (+10 PTS)
+              </Button>
+            </div>
+          </>
+        )
       )}
     </div>
   )
@@ -267,6 +368,8 @@ export default function VideoInformation({
       </Link>
       <PeopleAndCategories details={details} onPersonClick={onPersonClick} />
       <TranscriptionSection
+        key={details.mediaVersion}
+        mediaVersion={details.mediaVersion}
         videoId={video.id}
         skipAutoTranscription={video.skipAutoTranscription}
       />

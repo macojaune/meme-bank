@@ -190,6 +190,9 @@ router
 
     // Transcription routes
     router.get('/videos/:videoId/transcription', '#controllers/transcriptions_controller.show')
+    router
+      .post('/videos/:videoId/transcription', '#controllers/transcriptions_controller.store')
+      .where('videoId', router.matchers.uuid())
     router.get(
       '/videos/:videoId/transcription/history',
       '#controllers/transcriptions_controller.history'

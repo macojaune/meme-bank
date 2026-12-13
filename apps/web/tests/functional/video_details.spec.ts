@@ -890,6 +890,126 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.notInclude(await gallery.text(), original.id)
   })
 
+  test('members can create one searchable transcript without inventing timestamps', async ({
+    assert,
+    cleanup,
+  }) => {
+    const contributor = await User.create({ email: randomUUID() + '@example.invalid', password })
+    const session = new Session()
+    await session.login(contributor)
+    const video = await Video.create({
+      userId: ownedVideo.userId,
+      title: 'Vidéo sans transcription',
+      filePath: 'videos/' + randomUUID() + '.mp4',
+      uploadDate: DateTime.now(),
+      durationSeconds: 12,
+      skipAutoTranscription: true,
+      isPublished: true,
+    })
+    cleanup(() => video.delete())
+    const base = '/api/v1/videos/' + video.id
+    const endpoint = base + '/transcription'
+    const details = await session.request(base + '/details')
+    const { mediaVersion } = (await details.json()) as { mediaVersion: string }
+    const text = 'An ka chèché zanmann !'
+    const payload = { text, mediaVersion }
+    const submit = (value: string) => session.request(endpoint, 'POST', { ...payload, text: value })
+    const unsafe = await session.request(endpoint, 'POST', payload, false)
+    assert.equal(unsafe.status, 419)
+    const hidden = '/api/v1/videos/' + privateVideo.id + '/transcription'
+    const denied = await session.request(hidden, 'POST', payload)
+    assert.equal(denied.status, 404)
+    const stale = await session.request(endpoint, 'POST', { text, mediaVersion: '0'.repeat(64) })
+    assert.equal(stale.status, 409)
+    const empty = await submit('   ')
+    assert.equal(empty.status, 422)
+
+    type Transcript = {
+      text: string
+      revisionNumber: number
+      segments: unknown[]
+      correctedByUserId: string
+    }
+    const created = await submit(text)
+    assert.equal(created.status, 201)
+    const { data } = (await created.json()) as { data: Transcript }
+    assert.equal(data.correctedByUserId, contributor.id)
+    const [replay, conflict] = await Promise.all([submit(text), submit('Autre version')])
+    assert.equal(replay.status, 200)
+    assert.equal(conflict.status, 409)
+    const read = async () => {
+      const current = await owner.request(endpoint)
+      assert.equal(current.status, 200)
+      return ((await current.json()) as { data: Transcript }).data
+    }
+    const first = await read()
+    assert.equal(first.text, text)
+    assert.equal(first.revisionNumber, 1)
+    assert.deepEqual(first.segments, [])
+    assert.lengthOf(await db.from('video_transcriptions').where('video_id', video.id), 1)
+
+    const search = await owner.request('/api/v1/search?q=zanmann')
+    assert.equal(search.status, 200)
+    const results = (await search.json()) as { data: { id: string; match: unknown }[] }
+    const hit = results.data.find((item) => item.id === video.id)
+    assert.deepEqual(hit?.match, { text, startMs: null })
+    const correction = await session.request(endpoint + '/correct', 'POST', { text: 'Corrigée' })
+    assert.include([302, 303], correction.status)
+    const updated = await read()
+    assert.equal(updated.revisionNumber, 2)
+    assert.equal(updated.text, 'Corrigée')
+  })
+
+  test('a draft owner can fill an empty or failed transcript without publishing the video', async ({
+    assert,
+    cleanup,
+  }) => {
+    for (const status of ['failed', 'auto_generated']) {
+      const video = await Video.create({
+        userId: ownedVideo.userId,
+        title: 'Brouillon à transcrire',
+        filePath: 'videos/' + randomUUID() + '.mp4',
+        uploadDate: DateTime.now(),
+        skipAutoTranscription: false,
+        isPublished: false,
+      })
+      cleanup(() => video.delete())
+      const base = '/api/v1/videos/' + video.id
+      const endpoint = base + '/transcription'
+      const details = await owner.request(base + '/details')
+      const { mediaVersion } = (await details.json()) as { mediaVersion: string }
+      const payload = { mediaVersion, text: 'Mi sa man di’w.' }
+      const pending = await owner.request(endpoint, 'POST', payload)
+      assert.equal(pending.status, 409)
+      await db.table('video_transcriptions').insert({
+        id: randomUUID(),
+        video_id: video.id,
+        status,
+        transcription_text: '',
+        created_at: new Date(),
+        generated_at: new Date(),
+      })
+      const before = await owner.request(endpoint)
+      const info = (await before.json()) as { data: { canAdd: boolean } }
+      assert.isTrue(info.data.canAdd)
+      const saved = await owner.request(endpoint, 'POST', payload)
+      assert.equal(saved.status, 201)
+      const revisions = await db
+        .from('video_transcriptions')
+        .where('video_id', video.id)
+        .orderBy('revision_number')
+      assert.lengthOf(revisions, 2)
+      assert.isFalse(revisions[0].is_current)
+      assert.isTrue(revisions[1].is_current)
+      assert.equal(revisions[1].transcription_text, payload.text)
+      assert.equal(revisions[1].points_awarded, 0)
+      await video.refresh()
+      assert.isFalse(video.isPublished)
+      const denied = await member.request(endpoint)
+      assert.equal(denied.status, 404)
+    }
+  })
+
   test('member activity notifies its recipient once and keeps the two correction channels independent', async ({
     assert,
   }) => {
