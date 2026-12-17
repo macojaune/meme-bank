@@ -1,13 +1,17 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import db from '@adonisjs/lucid/services/db'
-import { createHash, randomUUID } from 'node:crypto'
 import vine from '@vinejs/vine'
 import { DateTime } from 'luxon'
 import Category from '#models/category'
 import Person from '#models/person'
 import Video from '#models/video'
 import type User from '#models/user'
-import env from '#start/env'
+import {
+  canCreateVideoCategory,
+  resolveVideoMetadata,
+  syncVideoMetadata,
+  VideoMetadataError,
+} from '#services/video_classification'
 import { VIDEO_TERRITORY_IDS } from '../../shared/video_territories.js'
 import { canManageVideo, canViewVideo, coverVersion, mediaVersion } from '#services/video_access'
 import { videoLineage } from '#services/video_lineage'
@@ -30,7 +34,7 @@ const detailsValidator = vine.compile(
 )
 
 function permissions(video: Video, user: User) {
-  const canCreateCategory = user.isAdmin === true || env.get('VIDEO_METADATA_EDITOR_ID') === user.id
+  const canCreateCategory = canCreateVideoCategory(user)
   const canDelete = canManageVideo(video, user)
   return { canEdit: canDelete || canCreateCategory, canCreateCategory, canDelete }
 }
@@ -176,70 +180,20 @@ export default class VideoDetailsController {
         })
       }
 
-      // Lock in a consistent order, then validate the entire batch before writing.
-      const categoriesByName = new Map<string, string>()
-      for (const value of names) {
-        const name = value.normalize('NFC')
-        const key = name.toLowerCase()
-        if (!categoriesByName.has(key)) categoriesByName.set(key, name)
-      }
-      for (const key of [...categoriesByName.keys()].sort()) {
-        await trx.rawQuery('select pg_advisory_xact_lock(hashtextextended(?, 0))', [
-          'memebank-category:' + key,
-        ])
-        const existing = await Category.query({ client: trx })
-          .whereRaw('lower(name) = ?', [key])
-          .orderBy('id')
-          .first()
-        if (!existing) continue
-        if (!existing.isActive) {
-          return response.unprocessableEntity({ message: 'Cette catégorie est désactivée.' })
-        }
-        categories.add(existing.id)
-        categoriesByName.delete(key)
-      }
-      if (categories.size + categoriesByName.size > 20) return tooMany()
-      for (const [key, name] of categoriesByName) {
-        const category = await Category.create(
-          {
-            name,
-            slug: 'categorie-' + createHash('sha256').update(key).digest('hex'),
-            isActive: true,
-            displayOrder: 0,
-          },
-          { client: trx }
+      try {
+        const metadata = await resolveVideoMetadata(
+          trx,
+          user,
+          { persons: data.newPeople, categories: names },
+          people,
+          categories
         )
-        categories.add(category.id)
-      }
-
-      // Use a stable order before taking advisory locks when a request creates several names.
-      const peopleByName = new Map(
-        data.newPeople.map((entry) => {
-          const name = entry.normalize('NFC')
-          return [name.toLowerCase(), name]
-        })
-      )
-      for (const key of [...peopleByName.keys()].sort()) {
-        const name = peopleByName.get(key)!
-        await trx.rawQuery('select pg_advisory_xact_lock(hashtextextended(?, 0))', [
-          'memebank-person:' + key,
-        ])
-        const existing = await Person.query({ client: trx })
-          .whereRaw('lower(name) = ?', [key])
-          .orderBy('id')
-          .first()
-        const person = existing ?? (await Person.create({ name }, { client: trx }))
-        people.add(person.id)
-      }
-
-      await video.related('persons').sync([...people])
-      const removed = [...currentCategories].filter((id) => !categories.has(id))
-      if (removed.length) await video.related('categories').detach(removed)
-      const added = [...categories].filter((id) => !currentCategories.has(id))
-      if (added.length) {
-        await video
-          .related('categories')
-          .attach(Object.fromEntries(added.map((id) => [id, { id: randomUUID() }])))
+        await syncVideoMetadata(video, metadata, currentCategories)
+      } catch (error) {
+        if (!(error instanceof VideoMetadataError)) throw error
+        if (error.code === 'too_many_categories') return tooMany()
+        if (error.code === 'category_creation_not_allowed') return response.forbidden()
+        return response.unprocessableEntity({ message: 'Cette catégorie est désactivée.' })
       }
 
       video.title = data.title ?? ''
