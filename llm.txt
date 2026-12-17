@@ -1,6 +1,6 @@
 # Importer une vidéo dans MemeBank
 
-Installe la CLI MemeBank 0.5.0 depuis le dépôt avec Node.js 22 ou plus récent.
+Installe la CLI MemeBank 0.6.0 depuis le dépôt avec Node.js 22 ou plus récent.
 Depuis la racine du dépôt, exécute `npm install -g ./cli`, puis
 `memebank-upload --help`.
 
@@ -46,6 +46,31 @@ commandes existantes avec `--publish` produisent le même résultat. Un
 titre omis reste vide. L’interface affiche « Sans titre ». Une transcription
 fournie devient la première révision, marquée « Importée ».
 
+## Métadonnées facultatives
+
+```sh
+memebank-upload ./video.mp4 \
+  --title "La parade" --region guadeloupe \
+  --description "Le défilé arrive sur la place." \
+  --person "Léa Joseph" --person "José Paul" \
+  --category "Carnaval" --category "Musique" \
+  --transcript-file ./transcription.txt --publish
+```
+
+- Pour `--region`, indique `guadeloupe`, `martinique` ou `guyane`.
+- `--description` accepte jusqu’à 5 000 caractères.
+- Répète `--person` au plus 20 fois, avec un nom de 2 à 100 caractères.
+  MemeBank crée les personnes absentes.
+- Répète `--category` au plus 20 fois, avec un nom de 2 à 60 caractères.
+  Tout compte autorisé à importer peut utiliser une catégorie active.
+  Seuls un administrateur ou le compte désigné par `VIDEO_METADATA_EDITOR_ID`
+  peuvent créer une catégorie. Une catégorie désactivée bloque tout le lot.
+
+Les champs texte refusent le caractère NUL. Les limites de 20 s’appliquent
+avant dédoublonnage. Pour les noms, MemeBank retire les espaces aux extrémités,
+normalise en Unicode NFC et ignore les différences de casse. Si une valeur
+est refusée, corrige-la et renvoie le lot complet.
+
 ## Fichiers pris en charge
 
 Pour l’usage par fichier local, le format recommandé est le MP4. L’API
@@ -69,7 +94,10 @@ Le CLI écrit un objet JSON sur stdout en cas de succès.
 
 `replayed: true` indique que MemeBank a reconnu l’import. Par défaut,
 le CLI calcule une clé SHA-256 à partir du contenu de la vidéo, du titre,
-de la transcription et de la demande de publication. Pour relancer un envoi
+de la transcription, de la publication, du territoire, de la description,
+des personnes et des catégories. L’ordre et les doublons des noms ne
+changent pas la clé. Avec une clé personnalisée, modifier une métadonnée
+déclenche un conflit HTTP 409 (`IDEMPOTENCY_CONFLICT`). Pour relancer un envoi
 interrompu, reprends les mêmes octets et options. Si tu avais fourni
 `--idempotency-key`, réutilise la même valeur avec les mêmes données.
 
@@ -77,6 +105,9 @@ En cas d’erreur, le CLI quitte avec le code 1 et écrit un objet JSON
 `{"error":{"code":"…","message":"…","status":401}}` sur stderr.
 Le statut HTTP est présent quand le serveur a répondu.
 
+- `INVALID_REGION`, `INVALID_DESCRIPTION`, `INVALID_PERSONS` ou `INVALID_CATEGORIES` indiquent le champ à corriger.
+- `CATEGORY_CREATION_NOT_ALLOWED` (403) indique qu’une catégorie manque et que ce compte ne peut pas la créer. Choisis une catégorie existante.
+- `CATEGORY_DISABLED` (422) indique qu’une catégorie est désactivée. Retire-la du lot.
 - `UNAUTHORIZED` : vérifie le jeton et l’accès DEV.
 - `FORBIDDEN` : utilise un jeton avec `video:upload` et `video:publish`.
 - `PUBLICATION_NOT_CONFIRMED` : vérifie la présence de la vidéo dans la banque.
@@ -87,5 +118,8 @@ Le statut HTTP est présent quand le serveur a répondu.
 
 Pour un autre client HTTP, utilise `POST /api/agent/video-import`,
 `Authorization: Bearer <jeton>` et `Idempotency-Key`. Le corps multipart contient
-`video` et `publish=true` pour une publication directe, avec `title` et
-`transcript` en option.
+`video` et `publish=true` pour une publication directe, avec `title`, `transcript`,
+`region` et `description` en option. Pour chaque liste, envoie un seul champ texte
+contenant un tableau JSON de chaînes UTF-8. Par exemple, `persons` contient
+`["Léa Joseph","José Paul"]` et `categories` contient `["Carnaval","Musique"]`.
+Tu peux omettre les listes vides.

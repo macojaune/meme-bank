@@ -6,6 +6,12 @@ import db from '@adonisjs/lucid/services/db'
 import emitter from '@adonisjs/core/services/emitter'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
+import { canonicalMetadata, type VideoMetadata } from 'memebank-upload/metadata.mjs'
+import {
+  resolveCategories,
+  resolveVideoMetadata,
+  syncVideoMetadata,
+} from '#services/video_classification'
 import limits from 'memebank-upload/upload-limits.json' with { type: 'json' }
 import { DateTime } from 'luxon'
 import Video from '#models/video'
@@ -185,18 +191,26 @@ export async function importVideo(
   file: MultipartFile,
   user: User,
   key: string,
-  details: UploadDetails & { agent: NonNullable<UploadDetails['agent']> }
+  details: UploadDetails & VideoMetadata & { agent: NonNullable<UploadDetails['agent']> }
 ) {
   const ext = file.extname || 'mp4'
-  const hash = createHash('sha256').update(JSON.stringify([ext, details.title, details.agent]))
+  const hash = createHash('sha256').update(
+    JSON.stringify([ext, details.title, { ...details.agent, ...canonicalMetadata(details) }])
+  )
   for await (const chunk of createReadStream(file.tmpPath!)) hash.update(chunk)
   const fingerprint = hash.digest('hex')
 
-  // Commit the reservation first so a retry after a storage write uses the same key.
-  await db.rawQuery(
-    'insert into agent_video_imports (id, user_id, key, fingerprint) values (?, ?, ?, ?) on conflict (user_id, key) do nothing',
-    [randomUUID(), user.id, key, fingerprint]
-  )
+  // Keep the storage path stable across retries. A rejected batch must not
+  // reserve the key, and a replay must not revalidate historical categories.
+  await db.transaction(async (client) => {
+    const reservation = await client.rawQuery(
+      'insert into agent_video_imports (id, user_id, key, fingerprint) values (?, ?, ?, ?) on conflict (user_id, key) do nothing returning id',
+      [randomUUID(), user.id, key, fingerprint]
+    )
+    if (reservation.rows.length && details.categories.length) {
+      await resolveCategories(client, user, details.categories)
+    }
+  })
 
   const query = (client: TransactionClientContract) =>
     client.from('agent_video_imports').where({ user_id: user.id, key })
@@ -210,7 +224,10 @@ export async function importVideo(
       if (!receipt.video_id) throw new ImportConflict('La vidéo de cet import a été supprimée.')
       return { video: await Video.findOrFail(receipt.video_id, { client }), replayed: true }
     }
+    // Recheck under transaction locks before creating anything or writing storage.
+    const metadata = await resolveVideoMetadata(client, user, details)
     const video = await writeVideo(client, user, `videos/${receipt.id}.${ext}`, file, details)
+    if (metadata.people.size || metadata.categories.size) await syncVideoMetadata(video, metadata)
     await query(client).update({ video_id: video.id, created: true })
     return { video, replayed: false }
   })

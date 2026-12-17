@@ -100,6 +100,25 @@ before(async () => {
       bytes: Buffer.from(await file.arrayBuffer()),
     })
     switch (key) {
+      case 'disabled':
+      case 'create':
+      case 'unknown':
+      case 'large-error':
+        response.writeHead(key === 'disabled' ? 422 : 403, {
+          'Content-Type': 'application/json; charset=utf-8',
+        })
+        response.end(
+          JSON.stringify({
+            error:
+              key === 'disabled'
+                ? 'category_disabled'
+                : key === 'unknown'
+                  ? htmlSecret
+                  : 'category_creation_not_allowed',
+            message: key === 'large-error' ? 'a'.repeat(5000) : htmlSecret,
+          })
+        )
+        return
       case 'deny':
         response.writeHead(403).end(htmlSecret)
         return
@@ -348,4 +367,79 @@ test('accepte un fichier juste sous 50 Mio et refuse un octet au-dessus', async 
   assert.equal(uploads.at(-1).bytes.length, 50 * 1024 * 1024 - 1)
   await expectError([above], 'FILE_TOO_LARGE')
   assert.equal(uploads.length, 1)
+})
+
+test('les métadonnées sont transmises en JSON et la clé ignore ordre, casse et doublons', async () => {
+  const fields = [video, '--region', 'guyane', '--description', 'Un texte\nsur deux lignes']
+  await run([
+    ...fields,
+    '--person',
+    ' Jose\u0301, Paul ',
+    '--person',
+    'Léa',
+    '--person',
+    'LÉA',
+    '--category',
+    'Concert',
+    '--category',
+    'Été',
+    '--category',
+    'ÉTÉ',
+  ])
+  const { form, key } = uploads[0]
+  assert.equal(form.get('region'), 'guyane')
+  assert.equal(form.get('description').replaceAll('\r\n', '\n'), 'Un texte\nsur deux lignes')
+  assert.deepEqual(JSON.parse(form.get('persons')), ['José, Paul', 'Léa'])
+  assert.deepEqual(JSON.parse(form.get('categories')), ['Concert', 'Été'])
+  await run([
+    ...fields,
+    '--person',
+    'léa',
+    '--person',
+    'José, Paul',
+    '--category',
+    'e\u0301té',
+    '--category',
+    'concert',
+  ])
+  assert.equal(uploads.at(-1).key, key)
+
+  await run([video])
+  await run([video, '--region', 'guyane'])
+  await run([video, '--description', 'Légende'])
+  await run([video, '--person', 'Léa'])
+  await run([video, '--category', 'Léa'])
+  assert.equal(new Set(uploads.slice(2).map((upload) => upload.key)).size, 5)
+})
+
+test('les limites sont vérifiées avant envoi et avant dédoublonnage', async () => {
+  const repeat = (flag, count, value) => Array(count).fill([flag, value]).flat()
+  await expectError([video, '--region', 'ailleurs'], 'INVALID_REGION')
+  await expectError([video, '--description', 'a'.repeat(5001)], 'INVALID_DESCRIPTION')
+  for (const [option, limit, error] of [
+    ['--person', 100, 'INVALID_PERSONS'],
+    ['--category', 60, 'INVALID_CATEGORIES'],
+  ]) {
+    await expectError([video, option, ' a '], error)
+    await expectError([video, option, 'a'.repeat(limit + 1)], error)
+    await expectError([video, ...repeat(option, 21, 'Nom')], error)
+  }
+  assert.equal(uploads.length, 0)
+  await run([
+    video,
+    '--region',
+    'guadeloupe',
+    '--description',
+    'a'.repeat(5000),
+    ...repeat('--person', 20, 'a'.repeat(100)),
+    ...repeat('--category', 20, 'a'.repeat(60)),
+  ])
+  assert.equal(uploads.length, 1)
+})
+
+test('seuls les codes d’erreur connus et de taille bornée sont repris', async () => {
+  await expectError([video, '--idempotency-key', 'create'], 'CATEGORY_CREATION_NOT_ALLOWED')
+  await expectError([video, '--idempotency-key', 'disabled'], 'CATEGORY_DISABLED')
+  await expectError([video, '--idempotency-key', 'unknown'], 'FORBIDDEN')
+  await expectError([video, '--idempotency-key', 'large-error'], 'FORBIDDEN')
 })

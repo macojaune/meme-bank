@@ -1,10 +1,15 @@
 import { test } from '@japa/runner'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { MigrationRunner } from '@adonisjs/lucid/migration'
 import { Queue, QueueEvents, Worker } from 'bullmq'
+import env from '#start/env'
+import Person from '#models/person'
+import Category from '#models/category'
 import User from '#models/user'
 import Video from '#models/video'
 import Tag from '#models/tag'
@@ -387,6 +392,197 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     assert.equal(current.status, 200)
     const body = (await current.json()) as { data: { text: string } }
     assert.equal(body.data.text, transcript)
+  })
+
+  test('imports names, region and description and replays canonical metadata', async ({
+    assert,
+  }) => {
+    const person = await Person.create({ name: 'Jose\u0301 Mathieu' })
+    const category = await Category.create({ name: 'Défilé', slug: 'defile' })
+    const key = randomUUID()
+    const fields = {
+      title: 'Une parade',
+      region: 'martinique',
+      description: 'La foule danse.',
+      persons: JSON.stringify(['josé mathieu', ' Ana, Léa ', 'ANA, LÉA']),
+      categories: JSON.stringify(['défile\u0301', 'DÉFILÉ']),
+    }
+    const created = await upload(key, uploadToken, fields)
+    assert.equal(created.status, 201, await created.clone().text())
+    const { videoId } = (await created.json()) as ImportResult
+    const video = await Video.findOrFail(videoId)
+    assert.equal(video.region, fields.region)
+    assert.equal(video.description, fields.description)
+    await video.load('persons')
+    await video.load('categories')
+    assert.lengthOf(video.persons, 2)
+    assert.isTrue(video.persons.some(({ id }) => id === person.id))
+    assert.isTrue(video.persons.some(({ name }) => name === 'Ana, Léa'))
+    assert.deepEqual(
+      video.categories.map(({ id }) => id),
+      [category.id]
+    )
+
+    const replay = await upload(key, uploadToken, {
+      ...fields,
+      persons: JSON.stringify(['Ana, Léa', 'José Mathieu']),
+      categories: JSON.stringify(['Défilé']),
+    })
+    assert.equal(replay.status, 200)
+    assert.include(await replay.json(), { videoId, replayed: true })
+    for (const change of [
+      { region: 'guyane' },
+      { description: 'Un autre texte' },
+      { persons: '["Une autre personne"]' },
+      { categories: '["Catégorie inconnue"]' },
+    ]) {
+      const collision = await upload(key, uploadToken, { ...fields, ...change })
+      assert.equal(collision.status, 409)
+    }
+  })
+
+  test('serializes concurrent category and person creation by admin and editor', async ({
+    assert,
+  }) => {
+    const admin = await User.create({ email: 'admin@example.invalid', password, isAdmin: true })
+    const editor = await User.create({ email: 'editor@example.invalid', password })
+    env.set('VIDEO_METADATA_EDITOR_ID', editor.id)
+    const issue = async (user: User) => {
+      const issued = await User.uploadTokens.create(user, ['video:upload'], { expiresIn: '15m' })
+      return issued.value!.release()
+    }
+    const fields = {
+      categories: JSON.stringify(['Musique', 'Concert', 'concert']),
+      persons: JSON.stringify(['Artiste unique']),
+    }
+    const [adminToken, editorToken] = await Promise.all([issue(admin), issue(editor)])
+    const results = await Promise.all([
+      upload(randomUUID(), adminToken, fields),
+      upload(randomUUID(), editorToken, {
+        categories: JSON.stringify(['concert', 'musique']),
+        persons: JSON.stringify(['artiste unique']),
+      }),
+    ])
+    const links = []
+    for (const result of results) {
+      assert.equal(result.status, 201, await result.clone().text())
+      const { videoId } = (await result.json()) as ImportResult
+      const video = await Video.findOrFail(videoId)
+      await video.load('categories')
+      await video.load('persons')
+      assert.lengthOf(video.categories, 2)
+      assert.lengthOf(video.persons, 1)
+      links.push([...video.categories, ...video.persons].map(({ id }) => id).sort())
+    }
+    assert.deepEqual(links[0], links[1])
+    const created = await upload(randomUUID(), editorToken, { categories: '["Scène"]' })
+    assert.equal(created.status, 201)
+    const adminCreated = await upload(randomUUID(), adminToken, { categories: '["Danse"]' })
+    assert.equal(adminCreated.status, 201)
+    await Category.create({ name: 'Interdite', slug: 'interdite', isActive: false })
+    const denied = await upload(randomUUID(), adminToken, {
+      categories: '["Avant refus", "interdite"]',
+      persons: '["Sans crédit"]',
+    })
+    assert.equal(denied.status, 422)
+    assert.deepEqual(await denied.json(), { error: 'category_disabled' })
+    assert.isNull(await Category.findBy('name', 'Avant refus'))
+    assert.isNull(await Person.findBy('name', 'Sans crédit'))
+  })
+
+  test('rejects invalid batches without persisting any rows or reserving the key', async ({
+    assert,
+  }) => {
+    const key = randomUUID()
+    const overflow = JSON.stringify(Array(21).fill('Doublon'))
+    const counts = () =>
+      Promise.all(
+        [
+          'videos',
+          'persons',
+          'categories',
+          'agent_video_imports',
+          'video_categories',
+          'video_persons',
+        ].map((table) => db.from(table).count('* as total').firstOrFail())
+      )
+    const before = await counts()
+    for (const [field, value, code] of [
+      ['region', 'inconnue', 'invalid_region'],
+      ['region', '', 'invalid_region'],
+      ['description', 'a'.repeat(5001), 'invalid_description'],
+      ['description', 'a\0b', 'invalid_description'],
+      ['persons', '["x"]', 'invalid_persons'],
+      ['persons', JSON.stringify(['a'.repeat(101)]), 'invalid_persons'],
+      ['persons', overflow, 'invalid_persons'],
+      ['persons', '[false]', 'invalid_persons'],
+      ['categories', 'malformed', 'invalid_categories'],
+      ['categories', '{}', 'invalid_categories'],
+      ['categories', JSON.stringify(['a\0b']), 'invalid_categories'],
+      ['categories', JSON.stringify(['a'.repeat(61)]), 'invalid_categories'],
+      ['categories', overflow, 'invalid_categories'],
+    ]) {
+      const result = await upload(key, uploadToken, { [field]: value })
+      assert.equal(result.status, 400, field)
+      assert.deepEqual(await result.json(), { error: code })
+    }
+    const denied = await upload(key, uploadToken, {
+      persons: '["Sans crédit"]',
+      categories: '["Nouvelle catégorie"]',
+    })
+    assert.equal(denied.status, 403)
+    assert.deepEqual(await denied.json(), { error: 'category_creation_not_allowed' })
+    assert.deepEqual(await counts(), before)
+    const corrected = await upload(key, uploadToken, { region: 'guadeloupe' })
+    assert.equal(corrected.status, 201)
+  })
+
+  test('publishes and replays a complete CLI import against the HTTP server', async ({
+    assert,
+  }) => {
+    await Category.create({ name: 'Parade', slug: 'parade' })
+    const run = (category: string) =>
+      promisify(execFile)(
+        process.execPath,
+        [
+          app.makePath('../../cli/upload.mjs'),
+          process.env.MEMEBANK_AGENT_VIDEO_TEST_FILE!,
+          '--title',
+          'Une parade en musique',
+          '--description',
+          'Sur la place',
+          '--region',
+          'guyane',
+          '--person',
+          'Paul Léon',
+          '--category',
+          category,
+          '--transcript',
+          transcript,
+          '--publish',
+        ],
+        { env: { MEMEBANK_URL: baseUrl, MEMEBANK_UPLOAD_TOKEN: publishToken } }
+      )
+    const initial = await run('Parade')
+    const result = JSON.parse(initial.stdout) as ImportResult
+    assert.deepEqual(result, { videoId: result.videoId, replayed: false, isPublished: true })
+    const video = await Video.findOrFail(result.videoId)
+    assert.equal(video.title, 'Une parade en musique')
+    assert.equal(video.description, 'Sur la place')
+    assert.equal(video.region, 'guyane')
+    await video.load('persons')
+    await video.load('categories')
+    assert.equal(video.persons[0].name, 'Paul Léon')
+    assert.equal(video.categories[0].name, 'Parade')
+    const revision = await VideoTranscription.query().where('videoId', video.id).firstOrFail()
+    assert.equal(revision.transcriptionText, transcript)
+    const replay = await run('parade')
+    assert.deepEqual(JSON.parse(replay.stdout), { ...result, replayed: true })
+    const failure = await run('Absente').then(
+      () => null,
+      (error) => JSON.parse(error.stderr).error
+    )
+    assert.include(failure, { code: 'CATEGORY_CREATION_NOT_ALLOWED', status: 403 })
   })
 
   test('enforces separate file and multipart ceilings', async ({ assert }) => {
