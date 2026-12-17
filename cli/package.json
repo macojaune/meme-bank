@@ -1,6 +1,6 @@
 {
   "name": "memebank-upload",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Import a video into MemeBank from a file, direct URL or Wikimedia Commons file page",
   "type": "module",
@@ -13,6 +13,8 @@
   "files": [
     "upload.mjs",
     "source.mjs",
+    "metadata.mjs",
+    "metadata.d.mts",
     "upload-limits.json"
   ],
   "scripts": {

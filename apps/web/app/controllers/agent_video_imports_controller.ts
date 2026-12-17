@@ -1,4 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { validateMetadata } from 'memebank-upload/metadata.mjs'
+import { VideoMetadataError } from '#services/video_classification'
 import logger from '@adonisjs/core/services/logger'
 import { ImportConflict, importVideo, validatedVideo } from '#services/video_upload'
 import { privateBucketName } from '#services/video_storage'
@@ -7,6 +9,16 @@ import {
   PUBLISH_ABILITY,
   verifyVideoUploadToken,
 } from '#services/video_upload_tokens'
+
+function parseNames(value: unknown): unknown {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') return null
+  try {
+    return JSON.parse(value)
+  } catch {
+    return null
+  }
+}
 
 export default class AgentVideoImportsController {
   async store({ request, response }: HttpContext) {
@@ -54,6 +66,14 @@ export default class AgentVideoImportsController {
         return response.badRequest({ error: 'invalid_transcript' })
       }
 
+      const metadata = validateMetadata({
+        region: request.input('region'),
+        description: request.input('description'),
+        persons: parseNames(request.input('persons')),
+        categories: parseNames(request.input('categories')),
+      })
+      if ('error' in metadata) return response.badRequest(metadata)
+
       const file = validatedVideo(request)
       if (!file || !file.isValid || !file.tmpPath) {
         return response.badRequest({ error: 'invalid_video', details: file?.errors })
@@ -67,6 +87,7 @@ export default class AgentVideoImportsController {
       }
 
       const result = await importVideo(file, credentials.user, key, {
+        ...metadata,
         title: title?.trim() || '',
         agent: { publish: publish === 'true', transcript: transcript?.trim() ? transcript : null },
       })
@@ -76,6 +97,10 @@ export default class AgentVideoImportsController {
         isPublished: result.video.isPublished,
       })
     } catch (error) {
+      if (error instanceof VideoMetadataError) {
+        const status = error.code === 'category_creation_not_allowed' ? 403 : 422
+        return response.status(status).send({ error: error.code })
+      }
       if (error instanceof ImportConflict) {
         return response.conflict({ error: 'import_conflict', message: error.message })
       }

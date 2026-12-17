@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto'
 import { parseArgs } from 'node:util'
+import { canonicalMetadata, regions, validateMetadata } from './metadata.mjs'
 import { CliError, MAX_TRANSCRIPT_BYTES, readBounded, readLocalFile, readVideo } from './source.mjs'
 
 const usage = {
@@ -8,6 +9,11 @@ const usage = {
   sources: ['Fichier local', 'URL directe HTTP(S)', 'Fiche vidéo Wikimedia Commons (File:)'],
   options: {
     '--title, --name': 'Titre facultatif.',
+    '--region': `Territoire parmi ${regions.join(', ')}.`,
+    '--description': 'Description facultative de 5 000 caractères maximum.',
+    '--person': 'Nom de 2 à 100 caractères. Répétable jusqu’à 20 fois.',
+    '--category':
+      'Nom de 2 à 60 caractères. Répétable jusqu’à 20 fois. Création soumise à autorisation.',
     '--transcript-file': 'Chemin du fichier de transcription en texte UTF-8.',
     '--transcript': 'Transcription en texte. Alternative à --transcript-file.',
     '--publish': 'Publication dans la banque commune, déjà activée par défaut.',
@@ -34,6 +40,10 @@ function argumentsFrom(argv) {
       allowPositionals: true,
       options: {
         'title': { type: 'string' },
+        'region': { type: 'string' },
+        'description': { type: 'string' },
+        'person': { type: 'string', multiple: true },
+        'category': { type: 'string', multiple: true },
         'name': { type: 'string' },
         'transcript-file': { type: 'string' },
         'transcript': { type: 'string' },
@@ -60,6 +70,13 @@ function argumentsFrom(argv) {
   if (title && Array.from(title).length > 255) {
     throw new CliError('INVALID_TITLE', 'Le titre dépasse 255 caractères.')
   }
+  const metadata = validateMetadata({
+    region: values.region,
+    description: multipartText(values.description),
+    persons: values.person,
+    categories: values.category,
+  })
+  if (metadata.error) throw new CliError(...metadataErrors.get(metadata.error))
   const key = values['idempotency-key']
   if (key !== undefined && !/^[A-Za-z0-9._-]{1,128}$/.test(key)) {
     throw new CliError(
@@ -69,6 +86,7 @@ function argumentsFrom(argv) {
   }
   return {
     source: positionals[0],
+    metadata,
     title,
     transcript: values.transcript,
     transcriptFile: values['transcript-file'],
@@ -143,7 +161,7 @@ async function readTranscript({ transcript, transcriptFile }) {
   return transcript?.trim() ? transcript : undefined
 }
 
-async function idempotencyKey(blob, { title, transcript }) {
+async function idempotencyKey(blob, { title, transcript, ...metadata }) {
   const hash = createHash('sha256')
   for await (const chunk of blob.stream()) hash.update(chunk)
   const video = hash.digest('hex')
@@ -152,11 +170,46 @@ async function idempotencyKey(blob, { title, transcript }) {
     title: title ?? null,
     transcript: transcript ?? null,
     publish: true,
+    ...canonicalMetadata(metadata),
   })
   return createHash('sha256').update(payload).digest('hex')
 }
 
+const metadataErrors = new Map([
+  ['invalid_region', ['INVALID_REGION', `Choisis un territoire parmi ${regions.join(', ')}.`]],
+  [
+    'invalid_description',
+    ['INVALID_DESCRIPTION', 'Limite la description à 5 000 caractères sans caractère NUL.'],
+  ],
+  [
+    'invalid_persons',
+    [
+      'INVALID_PERSONS',
+      'Indique au plus 20 personnes de 2 à 100 caractères chacune, sans caractère NUL.',
+    ],
+  ],
+  [
+    'invalid_categories',
+    [
+      'INVALID_CATEGORIES',
+      'Indique au plus 20 catégories de 2 à 60 caractères chacune, sans caractère NUL.',
+    ],
+  ],
+])
+
 const httpErrors = new Map([
+  ...[...metadataErrors].map(([key, value]) => ['400:' + key, value]),
+  [
+    '403:category_creation_not_allowed',
+    [
+      'CATEGORY_CREATION_NOT_ALLOWED',
+      'Ce compte ne peut pas créer de catégorie. Utilise des catégories existantes.',
+    ],
+  ],
+  [
+    '422:category_disabled',
+    ['CATEGORY_DISABLED', 'Une catégorie est désactivée. Retire-la avant de relancer.'],
+  ],
   [
     400,
     [
@@ -184,6 +237,10 @@ async function upload({ endpoint, headers }, { blob, filename }, metadata, key) 
   body.set('video', blob, filename)
   if (metadata.title !== undefined) body.set('title', metadata.title)
   if (metadata.transcript !== undefined) body.set('transcript', metadata.transcript)
+  if (metadata.region) body.set('region', metadata.region)
+  if (metadata.description) body.set('description', metadata.description)
+  if (metadata.persons.length) body.set('persons', JSON.stringify(metadata.persons))
+  if (metadata.categories.length) body.set('categories', JSON.stringify(metadata.categories))
   body.set('publish', 'true')
   const signal = AbortSignal.timeout(120_000)
   try {
@@ -195,7 +252,22 @@ async function upload({ endpoint, headers }, { blob, filename }, metadata, key) 
       signal,
     })
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {})
+      let detail
+      if (
+        response.body &&
+        [400, 403, 422].includes(response.status) &&
+        response.headers.get('content-type')?.split(';')[0].trim() === 'application/json'
+      ) {
+        try {
+          const bytes = await readBounded(response.body, 4096, new Error())
+          const error = JSON.parse(bytes.toString('utf8'))?.error
+          if (typeof error === 'string') detail = httpErrors.get(`${response.status}:${error}`)
+        } catch {
+          // Fall back to the status without echoing any content from the server.
+        }
+      } else {
+        await response.body?.cancel().catch(() => {})
+      }
       if (response.status >= 300 && response.status < 400) {
         throw new CliError(
           'UPLOAD_REDIRECT',
@@ -203,10 +275,11 @@ async function upload({ endpoint, headers }, { blob, filename }, metadata, key) 
           response.status
         )
       }
-      const [code, message] = httpErrors.get(response.status) ?? [
-        'UPLOAD_FAILED',
-        'MemeBank a refusé ou interrompu l’import. Relance avec la même clé si l’échec est temporaire.',
-      ]
+      const [code, message] = detail ??
+        httpErrors.get(response.status) ?? [
+          'UPLOAD_FAILED',
+          'MemeBank a refusé ou interrompu l’import. Relance avec la même clé si l’échec est temporaire.',
+        ]
       throw new CliError(code, message, response.status)
     }
     const invalid = new CliError(
@@ -265,7 +338,7 @@ async function main() {
   const config = configFrom(process.env)
   const transcript = await readTranscript(args)
   const video = await readVideo(args.source)
-  const metadata = { title: args.title, transcript }
+  const metadata = { title: args.title, transcript, ...args.metadata }
   const blob =
     video.bytes instanceof Blob
       ? video.bytes.slice(0, video.bytes.size, video.type)

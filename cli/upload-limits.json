@@ -1,4 +1,9 @@
 {
   "videoMiB": 50,
-  "multipartMiB": 52
+  "multipartMiB": 52,
+  "territories": [
+    { "id": "guadeloupe", "name": "Guadeloupe" },
+    { "id": "martinique", "name": "Martinique" },
+    { "id": "guyane", "name": "Guyane" }
+  ]
 }
