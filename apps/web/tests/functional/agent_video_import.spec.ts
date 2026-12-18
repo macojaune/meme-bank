@@ -174,6 +174,49 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     })
   }
 
+  function listCategories(headers: Record<string, string>) {
+    return fetch(baseUrl + '/api/agent/categories', {
+      headers: { accept: 'application/json', ...headers },
+      redirect: 'manual',
+    })
+  }
+
+  test('requires an upload token with video:upload to list categories', async ({ assert }) => {
+    const missing = await listCategories({})
+    const invalid = await listCategories({ authorization: 'Bearer mbu_invalid' })
+    const forbidden = await listCategories({ authorization: 'Bearer ' + unscopedToken })
+    for (const response of [missing, invalid]) {
+      assert.equal(response.status, 401)
+      assert.deepEqual(await response.json(), { error: 'invalid_upload_token' })
+    }
+    assert.equal(forbidden.status, 403)
+    assert.deepEqual(await forbidden.json(), { error: 'upload_not_allowed' })
+  })
+
+  test('lists active names in order and reports creation rights', async ({ assert }) => {
+    await Category.create({ name: 'Zouk', slug: 'zouk', displayOrder: 1 })
+    await Category.create({ name: 'Masquée', slug: 'masquee', isActive: false })
+    await Category.create({ name: 'Carnaval', slug: 'carnaval', displayOrder: 2 })
+    const categories = [{ name: 'Carnaval' }, { name: 'Zouk' }]
+    const member = await listCategories({ authorization: 'Bearer ' + uploadToken })
+    assert.equal(member.status, 200)
+    assert.equal(member.headers.get('cache-control'), 'private, no-store')
+    assert.deepEqual(await member.json(), { categories, canCreateCategories: false })
+
+    const admin = await User.create({
+      email: 'list-admin@example.invalid',
+      password,
+      isAdmin: true,
+    })
+    const token = await User.uploadTokens.create(admin, ['video:upload'])
+    const privileged = await listCategories({
+      'authorization': 'Basic ' + Buffer.from('fixture:' + randomUUID()).toString('base64'),
+      'x-memebank-upload-token': token.value!.release(),
+    })
+    assert.equal(privileged.status, 200)
+    assert.deepEqual(await privileged.json(), { categories, canCreateCategories: true })
+  })
+
   test('rejects invalid credentials and scopes before creating a video', async ({ assert }) => {
     const before = await Video.all()
     for (const token of [undefined, 'invalid-fixture-token']) {
@@ -541,6 +584,14 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     assert,
   }) => {
     await Category.create({ name: 'Parade', slug: 'parade' })
+    const listing = await promisify(execFile)(
+      process.execPath,
+      [app.makePath('../../cli/upload.mjs'), '--list-categories'],
+      { env: { MEMEBANK_URL: baseUrl, MEMEBANK_UPLOAD_TOKEN: uploadToken } }
+    )
+    const { categories, canCreateCategories } = JSON.parse(listing.stdout)
+    assert.isFalse(canCreateCategories)
+    assert.include(categories, 'Parade')
     const run = (category: string) =>
       promisify(execFile)(
         process.execPath,

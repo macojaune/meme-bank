@@ -5,13 +5,15 @@ import { canonicalMetadata, regions, validateMetadata } from './metadata.mjs'
 import { CliError, MAX_TRANSCRIPT_BYTES, readBounded, readLocalFile, readVideo } from './source.mjs'
 
 const usage = {
-  usage: 'memebank-upload <fichier-ou-url> [options]',
+  usage: 'memebank-upload <fichier-ou-url> [options] | memebank-upload --list-categories',
   sources: ['Fichier local', 'URL directe HTTP(S)', 'Fiche vidéo Wikimedia Commons (File:)'],
   options: {
     '--title, --name': 'Titre facultatif.',
     '--region': `Territoire parmi ${regions.join(', ')}.`,
     '--description': 'Description facultative de 5 000 caractères maximum.',
     '--person': 'Nom de 2 à 100 caractères. Répétable jusqu’à 20 fois.',
+    '--list-categories':
+      'Liste les catégories actives et le droit de création. Sans source ni option d’import.',
     '--category':
       'Nom de 2 à 60 caractères. Répétable jusqu’à 20 fois. Création soumise à autorisation.',
     '--transcript-file': 'Chemin du fichier de transcription en texte UTF-8.',
@@ -43,6 +45,7 @@ function argumentsFrom(argv) {
         'region': { type: 'string' },
         'description': { type: 'string' },
         'person': { type: 'string', multiple: true },
+        'list-categories': { type: 'boolean' },
         'category': { type: 'string', multiple: true },
         'name': { type: 'string' },
         'transcript-file': { type: 'string' },
@@ -56,6 +59,15 @@ function argumentsFrom(argv) {
     throw new CliError('INVALID_ARGUMENTS', 'Options invalides. Consulte memebank-upload --help.')
   }
   const { values, positionals } = args
+  if (values['list-categories']) {
+    if (positionals.length || Object.keys(values).length !== 1) {
+      throw new CliError(
+        'INVALID_ARGUMENTS',
+        'Utilise --list-categories seul, sans source ni autre option.'
+      )
+    }
+    return { listCategories: true }
+  }
   if (values.help) return { help: true }
   if (positionals.length !== 1 || !positionals[0]) {
     throw new CliError('INVALID_ARGUMENTS', 'Indique un seul fichier vidéo ou une URL vidéo.')
@@ -128,7 +140,9 @@ function configFrom(env) {
   const ingress = env.MEMEBANK_DEV_BASIC_AUTH
   if (ingress) {
     if (
-      !['https://dev-memebank.marvinl.com', 'https://memebank-dev.marvinl.com'].includes(base.origin) ||
+      !['https://dev-memebank.marvinl.com', 'https://memebank-dev.marvinl.com'].includes(
+        base.origin
+      ) ||
       !/^[^:\r\n]+:[^\r\n]+$/.test(ingress)
     ) {
       throw new CliError(
@@ -139,7 +153,7 @@ function configFrom(env) {
     headers.Authorization = `Basic ${Buffer.from(ingress, 'utf8').toString('base64')}`
     headers['X-MemeBank-Upload-Token'] = token
   }
-  return { endpoint: new URL('/api/agent/video-import', base), headers }
+  return { base, headers }
 }
 
 async function readTranscript({ transcript, transcriptFile }) {
@@ -232,7 +246,7 @@ const httpErrors = new Map([
   [429, ['RATE_LIMITED', 'Attends avant de relancer avec la même clé d’idempotence.']],
 ])
 
-async function upload({ endpoint, headers }, { blob, filename }, metadata, key) {
+async function upload(config, { blob, filename }, metadata, key) {
   const body = new FormData()
   body.set('video', blob, filename)
   if (metadata.title !== undefined) body.set('title', metadata.title)
@@ -242,11 +256,83 @@ async function upload({ endpoint, headers }, { blob, filename }, metadata, key) 
   if (metadata.persons.length) body.set('persons', JSON.stringify(metadata.persons))
   if (metadata.categories.length) body.set('categories', JSON.stringify(metadata.categories))
   body.set('publish', 'true')
+  const { result, invalid, status } = await requestJson(config, '/api/agent/video-import', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body,
+    limit: 16 * 1024,
+  })
+  if (
+    typeof result?.videoId !== 'string' ||
+    !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(result.videoId) ||
+    typeof result.replayed !== 'boolean' ||
+    typeof result.isPublished !== 'boolean'
+  ) {
+    throw invalid
+  }
+  if (!result.isPublished) {
+    throw new CliError(
+      'PUBLICATION_NOT_CONFIRMED',
+      'MemeBank a reçu l’import mais la publication dans la banque commune reste à vérifier.',
+      status
+    )
+  }
+  const { videoId, replayed, isPublished, processingQueued } = result
+  return {
+    videoId,
+    replayed,
+    isPublished,
+    ...(typeof processingQueued === 'boolean' ? { processingQueued } : {}),
+  }
+}
+
+async function listCategories(config) {
+  const { result, invalid } = await requestJson(config, '/api/agent/categories', {
+    method: 'GET',
+    limit: 1024 * 1024,
+  })
+  if (
+    !Array.isArray(result?.categories) ||
+    typeof result.canCreateCategories !== 'boolean' ||
+    Object.keys(result).length !== 2 ||
+    !result.categories.every(
+      (entry) =>
+        typeof entry?.name === 'string' &&
+        Object.keys(entry).length === 1 &&
+        entry.name.trim() &&
+        entry.name.isWellFormed() &&
+        !entry.name.includes('\0')
+    )
+  ) {
+    throw invalid
+  }
+  return {
+    categories: result.categories.map(({ name }) => name),
+    canCreateCategories: result.canCreateCategories,
+  }
+}
+
+const listErrors = new Map([
+  [401, httpErrors.get(401)],
+  [403, ['FORBIDDEN', 'Utilise un jeton avec le droit video:upload.']],
+  [
+    404,
+    ['ENDPOINT_NOT_FOUND', 'Vérifie MEMEBANK_URL et la disponibilité de la liste des catégories.'],
+  ],
+  [429, ['RATE_LIMITED', 'Attends avant de redemander les catégories.']],
+])
+
+async function requestJson(
+  { base, headers },
+  path,
+  { method, headers: extraHeaders, body, limit }
+) {
+  const listing = method === 'GET'
   const signal = AbortSignal.timeout(120_000)
   try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { ...headers, 'Idempotency-Key': key },
+    const response = await fetch(new URL(path, base), {
+      method,
+      headers: { ...headers, ...extraHeaders },
       body,
       redirect: 'manual',
       signal,
@@ -254,6 +340,7 @@ async function upload({ endpoint, headers }, { blob, filename }, metadata, key) 
     if (!response.ok) {
       let detail
       if (
+        !listing &&
         response.body &&
         [400, 403, 422].includes(response.status) &&
         response.headers.get('content-type')?.split(';')[0].trim() === 'application/json'
@@ -275,6 +362,13 @@ async function upload({ endpoint, headers }, { blob, filename }, metadata, key) 
           response.status
         )
       }
+      if (listing) {
+        const [code, message] = listErrors.get(response.status) ?? [
+          'CATEGORY_LIST_FAILED',
+          'Impossible de récupérer les catégories de MemeBank.',
+        ]
+        throw new CliError(code, message, response.status)
+      }
       const [code, message] = detail ??
         httpErrors.get(response.status) ?? [
           'UPLOAD_FAILED',
@@ -284,50 +378,34 @@ async function upload({ endpoint, headers }, { blob, filename }, metadata, key) 
     }
     const invalid = new CliError(
       'INVALID_RESPONSE',
-      'MemeBank a renvoyé une réponse inattendue. Relance avec la même clé.',
+      listing
+        ? 'MemeBank a renvoyé une liste de catégories inattendue.'
+        : 'MemeBank a renvoyé une réponse inattendue. Relance avec la même clé.',
       response.status
     )
     if (!response.body) throw invalid
-    const bytes = await readBounded(response.body, 16 * 1024, invalid)
-    let result
+    const bytes = await readBounded(response.body, limit, invalid)
     try {
-      result = JSON.parse(bytes.toString('utf8'))
+      const result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+      return { result, invalid, status: response.status }
     } catch {
       throw invalid
-    }
-    if (
-      typeof result?.videoId !== 'string' ||
-      !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(result.videoId) ||
-      typeof result.replayed !== 'boolean' ||
-      typeof result.isPublished !== 'boolean'
-    ) {
-      throw invalid
-    }
-    if (!result.isPublished) {
-      throw new CliError(
-        'PUBLICATION_NOT_CONFIRMED',
-        'MemeBank a reçu l’import mais la publication dans la banque commune reste à vérifier.',
-        response.status
-      )
-    }
-    const { videoId, replayed, isPublished, processingQueued } = result
-    return {
-      videoId,
-      replayed,
-      isPublished,
-      ...(typeof processingQueued === 'boolean' ? { processingQueued } : {}),
     }
   } catch (error) {
     if (error instanceof CliError) throw error
     if (signal.aborted) {
       throw new CliError(
         'UPLOAD_TIMEOUT',
-        'L’envoi a dépassé 120 secondes. Relance avec la même clé.'
+        listing
+          ? 'La demande de catégories a dépassé 120 secondes.'
+          : 'L’envoi a dépassé 120 secondes. Relance avec la même clé.'
       )
     }
     throw new CliError(
       'UPLOAD_NETWORK_ERROR',
-      'Connexion à MemeBank interrompue. Vérifie MEMEBANK_URL et relance avec la même clé.'
+      listing
+        ? 'Connexion à MemeBank interrompue. Vérifie MEMEBANK_URL.'
+        : 'Connexion à MemeBank interrompue. Vérifie MEMEBANK_URL et relance avec la même clé.'
     )
   }
 }
@@ -336,6 +414,7 @@ async function main() {
   const args = argumentsFrom(process.argv.slice(2))
   if (args.help) return usage
   const config = configFrom(process.env)
+  if (args.listCategories) return listCategories(config)
   const transcript = await readTranscript(args)
   const video = await readVideo(args.source)
   const metadata = { title: args.title, transcript, ...args.metadata }
