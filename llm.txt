@@ -1,6 +1,6 @@
 # Importer une vidéo dans MemeBank
 
-Installe la CLI MemeBank 0.6.0 depuis le dépôt avec Node.js 22 ou plus récent.
+Installe la CLI MemeBank 0.7.0 depuis le dépôt avec Node.js 22 ou plus récent.
 Depuis la racine du dépôt, exécute `npm install -g ./cli`, puis
 `memebank-upload --help`.
 
@@ -45,6 +45,19 @@ La commande publie la vidéo directement dans la banque commune. Les
 commandes existantes avec `--publish` produisent le même résultat. Un
 titre omis reste vide. L’interface affiche « Sans titre ». Une transcription
 fournie devient la première révision, marquée « Importée ».
+
+## Lister les catégories avant un import
+
+Avant d’utiliser `--category`, lance `memebank-upload --list-categories` seul,
+sans fichier ni option d’import. Le droit `video:upload` suffit. Exemple de sortie JSON :
+
+```json
+{"categories":["Carnaval","Musique"],"canCreateCategories":false}
+```
+
+Reprends le nom exact d’une catégorie active, par exemple `--category "Carnaval"`.
+Si `canCreateCategories` vaut `false`, utilise uniquement les noms de la liste.
+Si la valeur est `true`, vérifie les noms proches avant d’en créer un.
 
 ## Métadonnées facultatives
 

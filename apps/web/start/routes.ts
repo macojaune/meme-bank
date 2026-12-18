@@ -160,6 +160,7 @@ router.group(() => {
   router.post('/reset-password', '#controllers/auth_controller.resetPassword')
 })
 
+router.get('/api/agent/categories', '#controllers/agent_video_imports_controller.categories')
 router.post('/api/agent/video-import', '#controllers/agent_video_imports_controller.store')
 
 // Old seed URLs can still be present in client caches and shared links.

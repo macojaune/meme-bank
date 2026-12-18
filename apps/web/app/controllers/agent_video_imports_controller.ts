@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { validateMetadata } from 'memebank-upload/metadata.mjs'
-import { VideoMetadataError } from '#services/video_classification'
+import Category from '#models/category'
+import { canCreateVideoCategory, VideoMetadataError } from '#services/video_classification'
 import logger from '@adonisjs/core/services/logger'
 import { ImportConflict, importVideo, validatedVideo } from '#services/video_upload'
 import { privateBucketName } from '#services/video_storage'
@@ -20,19 +21,44 @@ function parseNames(value: unknown): unknown {
   }
 }
 
+async function authenticateUploader({ request, response }: HttpContext) {
+  const bearer = request.header('authorization')?.match(/^Bearer ([^ ]+)$/i)?.[1]
+  // Traefik may consume the Basic header before the request reaches Adonis.
+  const credentials = await verifyVideoUploadToken(
+    bearer ?? request.header('x-memebank-upload-token')
+  )
+  if (!credentials) {
+    response.unauthorized({ error: 'invalid_upload_token' })
+    return null
+  }
+  if (!credentials.abilities.includes(UPLOAD_ABILITY)) {
+    response.forbidden({ error: 'upload_not_allowed' })
+    return null
+  }
+  return credentials
+}
+
 export default class AgentVideoImportsController {
-  async store({ request, response }: HttpContext) {
+  async categories(ctx: HttpContext) {
+    ctx.response.header('Cache-Control', 'private, no-store')
+    const credentials = await authenticateUploader(ctx)
+    if (!credentials) return
+
+    const categories = await Category.query()
+      .select('name')
+      .where('is_active', true)
+      .orderBy('name')
+    return ctx.response.ok({
+      categories: categories.map(({ name }) => ({ name })),
+      canCreateCategories: canCreateVideoCategory(credentials.user),
+    })
+  }
+
+  async store(ctx: HttpContext) {
+    const { request, response } = ctx
     try {
-      const authorization = request.header('authorization')
-      const bearer = authorization?.match(/^Bearer ([^ ]+)$/i)?.[1]
-      // Traefik may consume the Basic header before the request reaches Adonis.
-      const credentials = await verifyVideoUploadToken(
-        bearer ?? request.header('x-memebank-upload-token')
-      )
-      if (!credentials) return response.unauthorized({ error: 'invalid_upload_token' })
-      if (!credentials.abilities.includes(UPLOAD_ABILITY)) {
-        return response.forbidden({ error: 'upload_not_allowed' })
-      }
+      const credentials = await authenticateUploader(ctx)
+      if (!credentials) return
 
       const publish = request.input('publish')
       if (publish !== undefined && publish !== null && publish !== 'true' && publish !== 'false') {

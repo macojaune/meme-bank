@@ -18,6 +18,9 @@ const transport = new URL('../fixtures/transport.mjs', import.meta.url)
 const htmlSecret = randomUUID()
 const testToken = randomUUID()
 const uploads = []
+const listings = []
+let listStatus
+let listBody
 const sources = []
 const commonsRequests = []
 const commonsPage = 'https://commons.wikimedia.org/wiki/File:'
@@ -83,6 +86,12 @@ before(async () => {
       }
       return
     }
+    if (request.url === '/api/agent/categories') {
+      listings.push({ method: request.method, headers: request.headers })
+      if (listStatus === 307) response.setHeader('Location', '/source/file')
+      response.writeHead(listStatus, { 'Content-Type': 'application/json' }).end(listBody)
+      return
+    }
     if (request.url !== '/api/agent/video-import') {
       response.writeHead(404).end()
       return
@@ -144,6 +153,12 @@ before(async () => {
 })
 
 beforeEach(() => {
+  listings.length = 0
+  listStatus = 200
+  listBody = JSON.stringify({
+    categories: [{ name: 'Carnaval' }, { name: 'Défilé' }],
+    canCreateCategories: false,
+  })
   uploads.length = 0
   sources.length = 0
   commonsRequests.length = 0
@@ -185,6 +200,107 @@ async function expectError(args, code, env, intercept) {
     return true
   })
 }
+
+test('liste les catégories sans source, clé d’idempotence ni publication', async () => {
+  const { stdout, stderr } = await run(['--list-categories'])
+  assert.equal(stderr, '')
+  assert.deepEqual(JSON.parse(stdout), {
+    categories: ['Carnaval', 'Défilé'],
+    canCreateCategories: false,
+  })
+  assert.equal(listings.length, 1)
+  const [{ method, headers }] = listings
+  assert.equal(method, 'GET')
+  assert.equal(headers.authorization, `Bearer ${testToken}`)
+  assert.equal(headers.accept, 'application/json')
+  assert.equal(headers['x-memebank-upload-token'], undefined)
+  assert.equal(headers['idempotency-key'], undefined)
+  assert.equal(headers['content-type'], undefined)
+  assert.equal(uploads.length, 0)
+})
+
+test('refuse de mélanger la liste avec une source ou des options d’import', async () => {
+  for (const extra of [
+    [video],
+    ['--publish'],
+    ['--title', 'Titre'],
+    ['--category', 'Carnaval'],
+    ['--person', 'Léa'],
+    ['--region', 'guyane'],
+    ['--description', ''],
+    ['--name', 'Titre'],
+    ['--transcript-file', 'absent'],
+    ['--transcript', 'texte'],
+    ['--idempotency-key', 'abc'],
+  ]) {
+    await expectError(['--list-categories', ...extra], 'INVALID_ARGUMENTS')
+  }
+  await expectError(['--list-categories'], 'INVALID_MEMEBANK_URL', {
+    MEMEBANK_URL: origin + '/api',
+  })
+  await expectError(['--list-categories'], 'INVALID_UPLOAD_TOKEN', { MEMEBANK_UPLOAD_TOKEN: '' })
+  assert.equal(listings.length + uploads.length, 0)
+})
+
+test('accepte plusieurs milliers de catégories et refuse une réponse dépassant 1 Mio', async () => {
+  const categories = Array.from({ length: 4000 }, (_, i) => ({ name: 'Catégorie ' + i }))
+  listBody = JSON.stringify({ categories, canCreateCategories: true })
+  const { stdout } = await run(['--list-categories'])
+  assert.deepEqual(JSON.parse(stdout), {
+    categories: categories.map(({ name }) => name),
+    canCreateCategories: true,
+  })
+  listBody = listBody.padEnd(1024 * 1024 + 1)
+  await expectError(['--list-categories'], 'INVALID_RESPONSE')
+})
+
+test('refuse les listes mal formées ou contenant des champs inattendus', async () => {
+  for (const invalid of [
+    '{',
+    JSON.stringify({ categories: [] }),
+    JSON.stringify({ categories: [], canCreateCategories: 'false' }),
+    JSON.stringify({ categories: [], canCreateCategories: true, extra: htmlSecret }),
+    ...[
+      null,
+      ['Carnaval'],
+      [null],
+      [{ name: 1 }],
+      [{ name: '  ' }],
+      [{ name: 'Zouk', id: htmlSecret }],
+    ].map((categories) => JSON.stringify({ categories, canCreateCategories: false })),
+  ]) {
+    listBody = invalid
+    await expectError(['--list-categories'], 'INVALID_RESPONSE')
+  }
+})
+
+test('signale les erreurs HTTP de la liste sans redirection ni contenu serveur', async () => {
+  listBody = JSON.stringify({ error: 'category_creation_not_allowed', message: htmlSecret })
+  for (const [status, code] of [
+    [307, 'UPLOAD_REDIRECT'],
+    [401, 'UNAUTHORIZED'],
+    [403, 'FORBIDDEN'],
+    [404, 'ENDPOINT_NOT_FOUND'],
+    [429, 'RATE_LIMITED'],
+    [503, 'CATEGORY_LIST_FAILED'],
+  ]) {
+    listStatus = status
+    await assert.rejects(run(['--list-categories']), (failure) => {
+      assert.equal(failure.code, 1)
+      assert.equal(failure.stdout, '')
+      assert.equal(failure.stderr.includes(htmlSecret), false)
+      const { error } = JSON.parse(failure.stderr)
+      assert.equal(error.status, status)
+      assert.equal(error.code, code)
+      if (status === 403) {
+        assert.match(error.message, /video:upload/)
+        assert.doesNotMatch(error.message, /video:publish/)
+      }
+      return true
+    })
+  }
+  assert.equal(sources.length, 0)
+})
 
 test('le fichier minimal arrive intact et la clé reste stable à la relance', async () => {
   const { stdout, stderr } = await run([video])
@@ -254,6 +370,14 @@ for (const devOrigin of ['https://dev-memebank.marvinl.com', 'https://memebank-d
       'Basic ' + Buffer.from(env.MEMEBANK_DEV_BASIC_AUTH).toString('base64')
     )
     assert.equal(headers['x-memebank-upload-token'], testToken)
+    listBody = JSON.stringify({ categories: [], canCreateCategories: true })
+    const { stdout } = await run(['--list-categories'], env, true)
+    assert.deepEqual(JSON.parse(stdout), { categories: [], canCreateCategories: true })
+    const listing = listings.at(-1)
+    assert.equal(listing.method, 'GET')
+    assert.equal(listing.headers.authorization, headers.authorization)
+    assert.equal(listing.headers['x-memebank-upload-token'], testToken)
+    await expectError(['--list-categories'], 'INVALID_DEV_AUTH', { ...env, MEMEBANK_URL: origin })
     await expectError([video], 'INVALID_DEV_AUTH', { ...env, MEMEBANK_URL: origin })
   })
 }
