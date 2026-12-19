@@ -32,14 +32,15 @@ router.get('/sitemap.xml', ({ response }) => {
 })
 
 // Preserve a member's shared destination across sign-in. The UUID matcher limits
-// the session value to a video identifier; the details endpoint enforces visibility.
-router.get('/m/:id', async ({ auth, params, response, session }) => {
+// the destination to a video identifier and an optional editor action; the details endpoint enforces visibility.
+router.get('/m/:id', async ({ auth, params, request, response, session }) => {
+  const remix = request.input('action') === 'remix'
   response.header('Cache-Control', 'private, no-store')
   if (!(await auth.check())) {
-    session.put('sharedVideo', params.id)
+    session.put('sharedVideo', params.id + (remix ? '?action=remix' : ''))
     return response.redirect('/login')
   }
-  return response.redirect('/gallery?video=' + params.id)
+  return response.redirect('/gallery?video=' + params.id + (remix ? '&action=remix' : ''))
 }).where('id', router.matchers.uuid())
 
 // Public launch landing with a read-only preview of published content.

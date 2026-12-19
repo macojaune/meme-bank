@@ -55,6 +55,7 @@ interface VideoModalProps {
   /** Only supplied for an explicit click on a timestamped search match. */
   startMs?: number | null
   openVersions?: boolean
+  openRemix?: boolean
   videoIds: readonly string[]
   onNavigate: (videoId: string) => void
   userId: string
@@ -203,6 +204,7 @@ export default function VideoModal({
           {...props}
           video={current}
           startMs={active ? null : (returnMs ?? props.startMs)}
+          openRemix={!active && returnMs === null && props.openRemix}
           openVersions={!active && returnMs === null && props.openVersions}
           player={player}
           muted={muted}
@@ -248,6 +250,7 @@ function VideoViewer({
   userId,
   startMs,
   openVersions,
+  openRemix,
   muted,
   onMute,
   wide,
@@ -269,7 +272,10 @@ function VideoViewer({
   const [details, setDetails] = useState(initialDetails)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [panel, setPanel] = useState<Panel | null>(openVersions ? 'versions' : 'details')
+  const startRemix = openRemix && (video.isPublished || video.userId === userId)
+  const [panel, setPanel] = useState<Panel | null>(
+    startRemix ? 'remix' : openVersions ? 'versions' : 'details'
+  )
   const [shareStatus, setShareStatus] = useState('')
   const [manualLink, setManualLink] = useState('')
   const playButton = useRef<HTMLButtonElement>(null)
@@ -304,6 +310,7 @@ function VideoViewer({
   // Wait until the dialog has remembered its opener before moving focus inside it.
   useEffect(() => {
     queueMicrotask(() => {
+      if (startRemix) return
       const target = openVersions ? rail.current : playButton.current
       target?.focus({ preventScroll: true })
     })
@@ -529,7 +536,7 @@ function VideoViewer({
           muted={muted}
           onMute={onMute}
           startMs={hasEditedMedia ? null : startMs}
-          autoPlay={!hasEditedMedia && !openVersions}
+          autoPlay={!hasEditedMedia && !openVersions && !startRemix}
           onSwipe={step}
           onView={() => {
             if (!owner)

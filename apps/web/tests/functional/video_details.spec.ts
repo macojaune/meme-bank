@@ -569,18 +569,25 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
       { id: related.id, title: 'Associé' },
     ])
     const share = '/m/' + ownedVideo.id
-    const recipient = new Session()
-    assert.equal((await recipient.request(share)).headers.get('location'), '/login')
-    await recipient.request('/login')
-    const login = await recipient.request('/login', 'POST', {
-      email: 'member@example.invalid',
-      password,
-    })
-    assert.equal(login.headers.get('location'), share)
     assert.equal(
-      (await recipient.request(share)).headers.get('location'),
-      '/gallery?video=' + ownedVideo.id
+      (await member.request(share + '?action=remix')).headers.get('location'),
+      '/gallery?video=' + ownedVideo.id + '&action=remix'
     )
+    for (const action of ['', '?action=remix']) {
+      const recipient = new Session()
+      const link = share + action
+      assert.equal((await recipient.request(link)).headers.get('location'), '/login')
+      await recipient.request('/login')
+      const login = await recipient.request('/login', 'POST', {
+        email: 'member@example.invalid',
+        password,
+      })
+      assert.equal(login.headers.get('location'), link)
+      assert.equal(
+        (await recipient.request(link)).headers.get('location'),
+        '/gallery?video=' + ownedVideo.id + (action ? '&action=remix' : '')
+      )
+    }
   })
   test('profiles expose only visible videos and only the current member may edit their own profile', async ({
     assert,
