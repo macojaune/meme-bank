@@ -10,6 +10,10 @@ Ouvrez un brouillon de message, lancez Raycast, puis tapez **MemeBank**. La comm
 | Copier le fichier pour le coller avec ⌘V | ⌘C |
 | Afficher le fichier dans le Finder pour le glisser ou le joindre | ⌘F |
 | Copier le chemin local pour un sélecteur de fichier | ⇧⌘C |
+| Ouvrir le mème dans le navigateur par défaut | ⌘O |
+| Créer un remix ou recadrer | ⇧⌘R |
+
+Le navigateur utilise votre session MemeBank et demande une connexion si nécessaire. Le recadrage se fait dans l’éditeur de remix. Il crée une nouvelle version après confirmation et conserve l’original.
 
 Entrée copie le fichier sur le presse-papiers de macOS, puis demande à Raycast de le coller. Le brouillon reste à envoyer par vos soins. Si l’application ignore le collage, le fichier reste disponible pour ⌘V. Dans un navigateur qui demande une pièce jointe, utilisez le fichier du Finder. La plateforme choisit les formats qu’elle accepte. [Presse-papiers de Raycast](https://developers.raycast.com/api-reference/clipboard)
 
@@ -28,7 +32,7 @@ La commande apparaît dans Raycast après compilation. Pour lui attribuer un rac
 
 ## Catalogue et fichiers
 
-MemeBank interroge `GET /api/v1/search` à l’ouverture et à chaque recherche. Les vidéos publiées arrivent par pages de 25 après authentification. La vignette de la ligne sélectionnée se charge en mémoire. L’extension réinterroge aussi le catalogue pour vérifier que les vidéos récentes restent publiées. Raycast conserve localement leurs identifiants pour chaque instance. La copie d’un fichier et son collage alimentent cet historique.
+MemeBank interroge `GET /api/v1/search` à l’ouverture et à chaque recherche. Les vidéos publiées arrivent par pages de 25 après authentification. Les miniatures des résultats proches de la sélection se chargent en mémoire, quatre à la fois. L’extension réinterroge aussi le catalogue pour vérifier que les vidéos récentes restent publiées. Raycast conserve localement leurs identifiants pour chaque instance. La copie d’un fichier et son collage alimentent cet historique.
 
 Les fichiers vidéo se téléchargent à la sélection, dans le sous-dossier `com.memebank.raycast/videos` du répertoire temporaire macOS. Le cache accepte les fichiers jusqu’à 64 Mio. Les préférences de MemeBank permettent de choisir la durée depuis la dernière utilisation (1, 7 ou 30 jours) et le plafond (128, 256 ou 512 Mio). Par défaut, un fichier reste disponible pendant 7 jours après son dernier usage. Le nettoyage se fait lors d’une utilisation et retire les fichiers les moins récents lorsque le total dépasse 256 Mio. macOS peut également vider ce répertoire. La recherche nécessite une connexion à l’instance.
 

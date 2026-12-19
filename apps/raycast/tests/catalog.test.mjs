@@ -9,12 +9,20 @@ import {
   bearerForOrigin,
   catalogOrigin,
   mediaUrl,
+  memeUrl,
   orderByRecentIds,
   searchVideos,
   subtitle,
   videoLabels,
 } from '../src/catalog.ts'
 import { transferAttachment } from '../src/attachment.ts'
+
+test('ouvre la version sélectionnée sur la bonne instance, sans jeton', () => {
+  const base = 'https://catalog.example'
+  assert.equal(memeUrl(base, 'v1'), base + '/m/v1')
+  assert.equal(memeUrl(base, 'v2', true), base + '/m/v2?action=remix')
+  assert.equal(memeUrl(base, 'v?token=x'), base + '/m/v%3Ftoken%3Dx')
+})
 
 test('recherche une réplique contenant des caractères spéciaux sur la bonne page', async (t) => {
   const request = t.mock.method(globalThis, 'fetch', async () =>

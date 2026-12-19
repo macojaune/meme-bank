@@ -99,12 +99,13 @@ export default function Gallery({ uploadedVideoId, userId, likedVideoIds }: Gall
   const [userLikes, setUserLikes] = useState(() => new Set(likedVideoIds))
   const pendingLikes = useRef(new Set<string>())
   const [likeError, setLikeError] = useState('')
-  const [selection, setSelection] = useState<{ video: Video; playback?: Playback } | null>(null)
+  const [selection, setSelection] = useState<{ video: Video; playback?: Playback; remix?: boolean } | null>(null)
   const [sharedError, setSharedError] = useState('')
   const sharedRequest = useRef<AbortController | null>(null)
 
   useEffect(() => {
-    const sharedId = new URLSearchParams(location.search).get('video')
+    const params = new URLSearchParams(location.search)
+    const sharedId = params.get('video')
     if (!sharedId) return
     const controller = new AbortController()
     sharedRequest.current = controller
@@ -115,7 +116,9 @@ export default function Gallery({ uploadedVideoId, userId, likedVideoIds }: Gall
       })
       if (!response.ok) throw new Error()
       const details = await response.json()
-      if (!controller.signal.aborted) setSelection({ video: details.video })
+      if (!controller.signal.aborted) {
+        setSelection({ video: details.video, remix: params.get('action') === 'remix' })
+      }
     }
     void openShared().catch(() => {
       if (!controller.signal.aborted) setSharedError('Cette vidéo est indisponible.')
@@ -133,6 +136,7 @@ export default function Gallery({ uploadedVideoId, userId, likedVideoIds }: Gall
     const current = new URL(location.href)
     if (current.searchParams.has('video')) {
       current.searchParams.delete('video')
+      current.searchParams.delete('action')
       window.history.replaceState(window.history.state, '', current)
     }
   }
@@ -253,6 +257,7 @@ export default function Gallery({ uploadedVideoId, userId, likedVideoIds }: Gall
       </main>
       <VideoModal
         {...selection?.playback}
+        openRemix={selection?.remix}
         video={selection?.video ?? null}
         videoIds={list.map(({ id }) => id)}
         onNavigate={(id) => {

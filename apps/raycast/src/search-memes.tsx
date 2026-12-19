@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Action,
   ActionPanel,
@@ -20,6 +20,7 @@ import {
   assetUrl,
   catalogOrigin,
   mediaUrl,
+  memeUrl,
   orderByRecentIds,
   searchVideos,
   subtitle,
@@ -147,10 +148,56 @@ function VideoItem({
             shortcut={{ modifiers: ['cmd', 'shift'], key: 'c' }}
             onAction={() => useVideo('path')}
           />
+          <ActionPanel.Section>
+            <Action.OpenInBrowser
+              title="Ouvrir le mème dans le navigateur"
+              url={memeUrl(base, video.id)}
+              shortcut={{ modifiers: ['cmd'], key: 'o' }}
+            />
+            <Action.OpenInBrowser
+              title="Créer un remix ou recadrer"
+              icon={Icon.Pencil}
+              url={memeUrl(base, video.id, true)}
+              shortcut={{ modifiers: ['cmd', 'shift'], key: 'r' }}
+            />
+          </ActionPanel.Section>
         </ActionPanel>
       }
     />
   )
+}
+
+function useThumbnails(base: string, videos: Video[], selected: string | null) {
+  const index = Math.max(0, videos.findIndex((v) => v.id === selected))
+  const batch = Math.floor(index / 15)
+  const [images, setImages] = useState(new Map<string, string>())
+  const cache = useRef(new Map<string, string>())
+
+  useEffect(() => {
+    // Keep neighbouring rows ready without downloading the entire paginated catalog.
+    const controller = new AbortController()
+    const rows = videos.slice(Math.max(0, batch * 15 - 8), batch * 15 + 23)
+    const urls = new Set(rows.map((v) => assetUrl(base, v.thumbnailPath)))
+    const images = cache.current
+    for (const url of images.keys()) if (!urls.has(url)) images.delete(url)
+    setImages(new Map(images))
+    const queue = [...urls].filter((url): url is string => !!url && !images.has(url))
+    async function worker() {
+      while (!controller.signal.aborted) {
+        const url = queue.shift()
+        if (!url) return
+        const source = await loadThumbnail(url, controller.signal).catch(() => undefined)
+        if (source && !controller.signal.aborted) {
+          images.set(url, source)
+          setImages(new Map(images))
+        }
+      }
+    }
+    for (let i = 0; i < 4; i++) void worker()
+    return () => controller.abort()
+  }, [base, videos, batch])
+
+  return images
 }
 
 function Catalog({ base }: { base: string }) {
@@ -170,35 +217,24 @@ function Catalog({ base }: { base: string }) {
     [query],
     { abortable, onError: () => {} }
   )
-  const recent = data?.filter((video) => video.recent) || []
-  const seen = new Set(recent.map((video) => video.id))
-  const remaining = (data || []).filter((video) => {
-    if (seen.has(video.id)) return false
-    seen.add(video.id)
-    return true
-  })
-  const selectedVideo = data?.find((video) => video.id === selected)
-  const thumbnailUrl = assetUrl(base, selectedVideo?.thumbnailPath)
-  const thumbnailAbort = useRef<AbortController | null>(null)
-  const thumbnail = usePromise(
-    async (url: string | undefined) => ({
-      url,
-      source: await loadThumbnail(url, thumbnailAbort.current?.signal),
-    }),
-    [thumbnailUrl],
-    { abortable: thumbnailAbort, onError: () => {} }
-  )
+  const videos = useMemo(() => {
+    const seen = new Set<string>()
+    return (data ?? []).filter(({ id }) => {
+      if (seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
+  }, [data])
+  const recent = videos.filter((video) => video.recent)
+  const remaining = videos.filter((video) => !video.recent)
+  const images = useThumbnails(base, videos, selected)
   const item = (video: Video) => (
     <VideoItem
       key={video.id}
       base={base}
       query={query}
       video={video}
-      thumbnail={
-        video.id === selected && thumbnail.data?.url === thumbnailUrl
-          ? thumbnail.data?.source
-          : undefined
-      }
+      thumbnail={images.get(assetUrl(base, video.thumbnailPath) ?? '')}
       refresh={revalidate}
     />
   )

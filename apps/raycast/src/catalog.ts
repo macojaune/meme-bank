@@ -54,6 +54,12 @@ export function assetUrl(base: string, path?: string | null) {
   return url.href
 }
 
+export function memeUrl(base: string, id: string, remix = false) {
+  const url = new URL('/m/' + encodeURIComponent(id), base)
+  if (remix) url.searchParams.set('action', 'remix')
+  return url.href
+}
+
 export function mediaUrl(base: string, video: Video) {
   const url = assetUrl(base, video.filePath)
   if (url) return url
