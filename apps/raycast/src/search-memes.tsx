@@ -17,6 +17,7 @@ import { usePromise, useCachedState } from '@raycast/utils'
 import { transferAttachment } from './attachment'
 import { scheduleClipboardExpiry } from './clipboard-expiry'
 import { authorizationFor, defaultOrigin } from './auth'
+import { createCover, prepareCovers } from './cover'
 import { loadThumbnail } from './thumbnail'
 import {
   assetUrl,
@@ -46,6 +47,7 @@ function VideoItem({
   video,
   query,
   thumbnail,
+  cover,
   mode,
   changeMode,
   refresh,
@@ -54,6 +56,7 @@ function VideoItem({
   video: Video
   query: string
   thumbnail?: string
+  cover?: string
   mode: View
   changeMode: (view: View) => void
   refresh: () => void
@@ -169,7 +172,7 @@ function VideoItem({
       <List.Item
         {...common}
         icon={icon}
-        detail={<List.Item.Detail markdown={detailMarkdown(video, query, thumbnail)} />}
+        detail={<List.Item.Detail markdown={detailMarkdown(video, query, cover)} />}
       />
     )
   const labels = videoLabels(video)
@@ -225,6 +228,30 @@ function useThumbnails(base: string, videos: Video[], selected: string | null) {
   return images
 }
 
+function useCover(source?: string) {
+  const directory = useRef<Promise<string | undefined> | null>(null)
+  const [cover, setCover] = useState<{ source: string; href: string }>()
+  useEffect(() => {
+    setCover(undefined)
+    directory.current ??= prepareCovers().catch(() => undefined)
+    if (!source) return
+    let cancelled = false
+    const pending = directory.current.then((path) =>
+      path && !cancelled ? createCover(path, source) : undefined
+    )
+    void pending
+      .then((file) => {
+        if (!cancelled && file) setCover({ source, href: file.url.href })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+      void pending.then((file) => file?.dispose()).catch(() => {})
+    }
+  }, [source])
+  return cover?.source === source ? cover?.href : undefined
+}
+
 function Catalog({ base }: { base: string }) {
   const [searchText, setSearchText] = useState('')
   const query = searchText.trim()
@@ -255,6 +282,10 @@ function Catalog({ base }: { base: string }) {
   const recent = videos.filter((video) => video.recent)
   const remaining = videos.filter((video) => !video.recent)
   const images = useThumbnails(base, videos, selected)
+  const current = videos.find((v) => v.id === selected) ?? videos[0]
+  const cover = useCover(
+    mode === 'detail' ? images.get(assetUrl(base, current?.thumbnailPath) ?? '') : undefined
+  )
   const item = (video: Video) => (
     <VideoItem
       key={video.id}
@@ -262,6 +293,7 @@ function Catalog({ base }: { base: string }) {
       query={query}
       video={video}
       thumbnail={images.get(assetUrl(base, video.thumbnailPath) ?? '')}
+      cover={video === current ? cover : undefined}
       mode={mode}
       changeMode={changeMode}
       refresh={revalidate}
