@@ -8,6 +8,7 @@ export interface Video {
   filePath?: string | null
   skipAutoTranscription?: boolean
   durationSeconds?: number | null
+  region?: string | null
   isRemix?: boolean
   match?: { text: string; startMs: number | null }
   transcription?: { text: string } | null

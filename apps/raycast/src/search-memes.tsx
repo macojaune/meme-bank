@@ -3,6 +3,7 @@ import {
   Action,
   ActionPanel,
   Clipboard,
+  Grid,
   Icon,
   List,
   Toast,
@@ -11,7 +12,8 @@ import {
   showInFinder,
   showToast,
 } from '@raycast/api'
-import { usePromise } from '@raycast/utils'
+import { detailMarkdown, duration, readView, summary, views, type View } from './views'
+import { usePromise, useCachedState } from '@raycast/utils'
 import { transferAttachment } from './attachment'
 import { scheduleClipboardExpiry } from './clipboard-expiry'
 import { authorizationFor, defaultOrigin } from './auth'
@@ -44,12 +46,16 @@ function VideoItem({
   video,
   query,
   thumbnail,
+  mode,
+  changeMode,
   refresh,
 }: {
   base: string
   video: Video
   query: string
   thumbnail?: string
+  mode: View
+  changeMode: (view: View) => void
   refresh: () => void
 }) {
   const busy = useRef(false)
@@ -105,70 +111,89 @@ function VideoItem({
       busy.current = false
     }
   }
-  const seconds = Math.round(video.durationSeconds ?? 0)
+  const actions = (
+    <ActionPanel>
+      <Action title="Coller la vidéo" icon={Icon.Clipboard} onAction={() => useVideo('paste')} />
+      <Action
+        title="Copier le fichier vidéo"
+        icon={Icon.CopyClipboard}
+        shortcut={{ modifiers: ['cmd'], key: 'c' }}
+        onAction={() => useVideo('copy')}
+      />
+      <Action
+        title="Afficher dans le Finder"
+        icon={Icon.Finder}
+        shortcut={{ modifiers: ['cmd'], key: 'f' }}
+        onAction={() => useVideo('finder')}
+      />
+      <Action
+        title="Copier le chemin du fichier"
+        icon={Icon.Document}
+        shortcut={{ modifiers: ['cmd', 'shift'], key: 'c' }}
+        onAction={() => useVideo('path')}
+      />
+      <ActionPanel.Section>
+        <Action.OpenInBrowser
+          title="Ouvrir le mème dans le navigateur"
+          url={memeUrl(base, video.id)}
+          shortcut={{ modifiers: ['cmd'], key: 'o' }}
+        />
+        <Action.OpenInBrowser
+          title="Créer un remix ou recadrer"
+          icon={Icon.Pencil}
+          url={memeUrl(base, video.id, true)}
+          shortcut={{ modifiers: ['cmd', 'shift'], key: 'r' }}
+        />
+      </ActionPanel.Section>
+      <ActionPanel.Section title="Affichage">
+        <Action
+          title={mode === 'detail' ? 'Afficher la liste compacte' : 'Afficher le détail'}
+          icon={Icon.List}
+          shortcut={{ modifiers: ['cmd'], key: 'd' }}
+          onAction={() => changeMode(mode === 'detail' ? 'compact' : 'detail')}
+        />
+        <Action
+          title={mode === 'grid' ? 'Afficher la liste compacte' : 'Afficher la grille'}
+          icon={mode === 'grid' ? Icon.List : Icon.AppWindowGrid2x2}
+          shortcut={{ modifiers: ['cmd', 'shift'], key: 'g' }}
+          onAction={() => changeMode(mode === 'grid' ? 'compact' : 'grid')}
+        />
+      </ActionPanel.Section>
+    </ActionPanel>
+  )
+  const icon = thumbnail ? { source: thumbnail, fallback: Icon.FilmStrip } : Icon.FilmStrip
+  const common = { id: video.id, title: video.title, actions }
+  if (mode === 'grid') return <Grid.Item {...common} content={icon} subtitle={summary(video)} />
+  if (mode === 'detail')
+    return (
+      <List.Item
+        {...common}
+        icon={icon}
+        detail={<List.Item.Detail markdown={detailMarkdown(video, query, thumbnail)} />}
+      />
+    )
   const labels = videoLabels(video)
   const accessories: List.Item.Accessory[] = labels.slice(0, 3).map((tag) => ({ tag }))
   if (labels.length > 3) {
     accessories.push({ text: '+' + (labels.length - 3), tooltip: labels.slice(3).join(', ') })
   }
-  if (seconds > 0) {
-    accessories.push({
-      text: Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'),
-    })
-  }
+  const time = duration(video)
+  if (time) accessories.push({ text: time })
   return (
     <List.Item
-      id={video.id}
-      title={video.title}
-      subtitle={query || !labels.length ? subtitle(video, query) : undefined}
-      icon={thumbnail ? { source: thumbnail, fallback: Icon.FilmStrip } : Icon.FilmStrip}
+      {...common}
+      icon={icon}
       accessories={accessories}
-      actions={
-        <ActionPanel>
-          <Action
-            title="Coller la vidéo"
-            icon={Icon.Clipboard}
-            onAction={() => useVideo('paste')}
-          />
-          <Action
-            title="Copier le fichier vidéo"
-            icon={Icon.CopyClipboard}
-            shortcut={{ modifiers: ['cmd'], key: 'c' }}
-            onAction={() => useVideo('copy')}
-          />
-          <Action
-            title="Afficher dans le Finder"
-            icon={Icon.Finder}
-            shortcut={{ modifiers: ['cmd'], key: 'f' }}
-            onAction={() => useVideo('finder')}
-          />
-          <Action
-            title="Copier le chemin du fichier"
-            icon={Icon.Document}
-            shortcut={{ modifiers: ['cmd', 'shift'], key: 'c' }}
-            onAction={() => useVideo('path')}
-          />
-          <ActionPanel.Section>
-            <Action.OpenInBrowser
-              title="Ouvrir le mème dans le navigateur"
-              url={memeUrl(base, video.id)}
-              shortcut={{ modifiers: ['cmd'], key: 'o' }}
-            />
-            <Action.OpenInBrowser
-              title="Créer un remix ou recadrer"
-              icon={Icon.Pencil}
-              url={memeUrl(base, video.id, true)}
-              shortcut={{ modifiers: ['cmd', 'shift'], key: 'r' }}
-            />
-          </ActionPanel.Section>
-        </ActionPanel>
-      }
+      subtitle={query || !labels.length ? subtitle(video, query) : undefined}
     />
   )
 }
 
 function useThumbnails(base: string, videos: Video[], selected: string | null) {
-  const index = Math.max(0, videos.findIndex((v) => v.id === selected))
+  const index = Math.max(
+    0,
+    videos.findIndex((v) => v.id === selected)
+  )
   const batch = Math.floor(index / 15)
   const [images, setImages] = useState(new Map<string, string>())
   const cache = useRef(new Map<string, string>())
@@ -201,7 +226,9 @@ function useThumbnails(base: string, videos: Video[], selected: string | null) {
 }
 
 function Catalog({ base }: { base: string }) {
-  const [query, setQuery] = useState('')
+  const [searchText, setSearchText] = useState('')
+  const query = searchText.trim()
+  const [mode, changeMode] = useCachedState<View>('catalog-view:' + base, 'detail')
   const [selected, setSelected] = useState<string | null>(null)
   const abortable = useRef<AbortController | null>(null)
   const { data, error, isLoading, pagination, revalidate } = usePromise(
@@ -235,22 +262,50 @@ function Catalog({ base }: { base: string }) {
       query={query}
       video={video}
       thumbnail={images.get(assetUrl(base, video.thumbnailPath) ?? '')}
+      mode={mode}
+      changeMode={changeMode}
       refresh={revalidate}
     />
   )
+  const Container = mode === 'grid' ? Grid : List
+  const { Section, EmptyView, Dropdown } = Container
+  const layout =
+    mode === 'grid'
+      ? {
+          columns: 3,
+          aspectRatio: '4/3' as const,
+          fit: Grid.Fit.Contain,
+          inset: Grid.Inset.Zero,
+        }
+      : { isShowingDetail: mode === 'detail' && !!videos.length && !error }
   return (
-    <List
+    <Container
+      {...layout}
       navigationTitle="MemeBank"
       searchBarPlaceholder="Un titre, une réplique…"
+      searchBarAccessory={
+        <Dropdown
+          key={mode}
+          tooltip="Affichage"
+          value={mode}
+          onChange={(v) => changeMode(readView(v))}
+        >
+          {Object.entries(views).map(([id, title]) => (
+            <Dropdown.Item key={id} value={id} title={title} />
+          ))}
+        </Dropdown>
+      }
       filtering={false}
       throttle
+      searchText={searchText}
+      selectedItemId={videos.find((v) => v.id === selected)?.id}
       onSelectionChange={setSelected}
-      onSearchTextChange={(text) => setQuery(text.trim())}
+      onSearchTextChange={setSearchText}
       isLoading={isLoading}
       pagination={pagination}
     >
       {error ? (
-        <List.EmptyView
+        <EmptyView
           icon={Icon.ExclamationMark}
           title="Catalogue indisponible"
           description={error.message}
@@ -268,7 +323,7 @@ function Catalog({ base }: { base: string }) {
       ) : (
         <>
           {!isLoading && !recent.length && !remaining.length && (
-            <List.EmptyView
+            <EmptyView
               icon={Icon.FilmStrip}
               title={query ? 'Aucune vidéo trouvée' : 'Aucune vidéo publiée'}
               description={
@@ -277,14 +332,12 @@ function Catalog({ base }: { base: string }) {
             />
           )}
           {recent.length > 0 && (
-            <List.Section title="Dernières vidéos utilisées">{recent.map(item)}</List.Section>
+            <Section title="Dernières vidéos utilisées">{recent.map(item)}</Section>
           )}
-          <List.Section title={query ? undefined : 'Vidéos publiées'}>
-            {remaining.map(item)}
-          </List.Section>
+          <Section title={query ? undefined : 'Vidéos publiées'}>{remaining.map(item)}</Section>
         </>
       )}
-    </List>
+    </Container>
   )
 }
 

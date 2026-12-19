@@ -4,8 +4,12 @@ Le code de l’extension Raycast est sous [licence MIT](assets/LICENSE.txt).
 
 Ouvrez un brouillon de message, lancez Raycast, puis tapez **MemeBank**. La commande affiche d’abord les huit dernières vidéos utilisées sur ce Mac, puis les vidéos publiées du catalogue par date de publication. Chaque version publiée a sa propre ligne. Le libellé **Remix** distingue les extraits. Tapez quelques mots d’une réplique, même sans les accents ou les apostrophes. Le passage trouvé apparaît avec sa graphie d’origine, y compris sur les vidéos étiquetées. La recherche couvre aussi les titres, descriptions, personnes et catégories. La copie et le collage utilisent le fichier de la version sélectionnée.
 
+Le sélecteur à droite de la recherche propose trois affichages. **Détail** affiche la grande couverture et les informations du mème sélectionné à côté de la liste. **Liste compacte** privilégie les titres et les répliques. **Grille** présente trois couvertures par rangée. La première ouverture utilise Détail. Raycast mémorise ensuite le dernier choix sur ce Mac.
+
 | Action | Raccourci |
 | --- | --- |
+| Basculer entre détail et liste compacte | ⌘D |
+| Basculer entre grille et liste compacte | ⇧⌘G |
 | Coller le fichier vidéo dans l’app active | Entrée |
 | Copier le fichier pour le coller avec ⌘V | ⌘C |
 | Afficher le fichier dans le Finder pour le glisser ou le joindre | ⌘F |
