@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
 import vine from '@vinejs/vine'
 import env from '#start/env'
+import { waitlistIp } from '#services/waitlist_ip'
 import { createWaitlistService } from '#services/waitlist_service'
 
 const waitlistValidator = vine.compile(
@@ -15,8 +16,16 @@ const waitlistValidator = vine.compile(
 const attempts = new Map<string, { count: number; resetAt: number }>()
 const WINDOW_MS = 15 * 60 * 1000
 const MAX_ATTEMPTS = 5
+let nextCleanup = Date.now() + WINDOW_MS
 
 function isRateLimited(ip: string, now = Date.now()) {
+  if (now >= nextCleanup) {
+    for (const [key, entry] of attempts) {
+      if (entry.resetAt <= now) attempts.delete(key)
+    }
+    nextCleanup = now + WINDOW_MS
+  }
+
   const current = attempts.get(ip)
   if (!current || current.resetAt <= now) {
     attempts.set(ip, { count: 1, resetAt: now + WINDOW_MS })
@@ -29,7 +38,7 @@ function isRateLimited(ip: string, now = Date.now()) {
 
 export default class WaitlistController {
   async store({ request, response }: HttpContext) {
-    if (isRateLimited(request.ip())) {
+    if (isRateLimited(await waitlistIp(request))) {
       return response.tooManyRequests({
         message: 'Trop de tentatives. Réessaie dans quelques minutes.',
       })

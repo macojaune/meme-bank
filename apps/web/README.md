@@ -180,6 +180,7 @@ Validated directly by [`start/env.ts`](start/env.ts):
 - `DB_USER`
 - `DB_PASSWORD`
 - `DB_DATABASE`
+- `WAITLIST_TRUSTED_PROXY_HOST` (optional, web only). Set this to the internal hostname or IP of the reverse proxy that replaces `X-Forwarded-For` with its immediate peer. Only that proxy can report a Cloudflare relay, and only [Cloudflare origin ranges](https://www.cloudflare.com/ips/) can supply `CF-Connecting-IP`. Keep the ranges in `app/services/waitlist_ip.ts` in sync. Without this setting the five-attempt, fifteen-minute quota uses the socket address.
 - `EMBEDDINGS_ENABLED` (optional, defaults to `false`). Only the exact string `true` enables [embedding jobs](#embedding).
 
 Additional variables are used by config and jobs even though they are not validated in `start/env.ts`:
