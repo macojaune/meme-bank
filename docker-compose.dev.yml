@@ -83,6 +83,7 @@ services:
       - MINIO_BUCKET=memes
       - MINIO_REGION=us-east-1
       - AI_PROVIDER=whispercpp
+      - EMBEDDINGS_ENABLED=${EMBEDDINGS_ENABLED:-false}
       - WHISPER_MODEL_PATH=/models/ggml-base.bin
       - WHISPER_CLI_PATH=/usr/local/bin/whisper-cli
       - OLLAMA_URL=http://host.docker.internal:11434
@@ -132,6 +133,7 @@ services:
       - MINIO_BUCKET=memes
       - MINIO_REGION=us-east-1
       - AI_PROVIDER=whispercpp
+      - EMBEDDINGS_ENABLED=${EMBEDDINGS_ENABLED:-false}
       - WHISPER_MODEL_PATH=/models/ggml-base.bin
       - WHISPER_CLI_PATH=/usr/local/bin/whisper-cli
       - OLLAMA_URL=http://host.docker.internal:11434

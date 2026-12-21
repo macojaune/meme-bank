@@ -1,5 +1,6 @@
 import type { Job } from 'bullmq'
 import type { EmbeddingJobData, JobResult } from './types.js'
+import aiConfig from '#services/ai/ai_config'
 import { getAIServiceFactory } from '../services/ai/ai_factory.js'
 
 /**
@@ -7,6 +8,8 @@ import { getAIServiceFactory } from '../services/ai/ai_factory.js'
  * Generates embeddings from transcription text for vector search
  */
 export async function processEmbeddingJob(job: Job<EmbeddingJobData>): Promise<JobResult> {
+  if (!aiConfig.embeddingsEnabled) return { success: true, data: { skipped: true } }
+
   const { videoId, transcription } = job.data
 
   console.log(`[Embedding] Processing job ${job.id} for video ${videoId}`)

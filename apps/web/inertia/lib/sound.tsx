@@ -14,7 +14,7 @@ import {
   registerSoundSettings,
   retainAudioContext,
   type SoundSettingsEntry,
-} from "~/lib/audio-context";
+} from "~/lib/audio_context";
 import type { PlayOptions, Sound } from "~/lib/sounds/engine";
 
 export interface SoundSettings {
@@ -44,7 +44,7 @@ export function SoundProvider({
   const depth = useContext(SoundContext).depth + 1;
   const value = useMemo(() => ({ enabled, volume, depth }), [enabled, volume, depth]);
 
-  // Module-level as well (lib/audio-context.ts), so players outside React
+  // Module-level as well (lib/audio_context.ts), so players outside React
   // and `sound.play()` obey it too.
   const entry = useRef<SoundSettingsEntry>({ depth, enabled, volume });
   const registration = useRef<ReturnType<typeof registerSoundSettings> | null>(null);

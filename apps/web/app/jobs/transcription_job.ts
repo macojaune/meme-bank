@@ -163,14 +163,16 @@ export async function processTranscriptionJob(job: Job<TranscriptionJobData>): P
   // Remix search uses the current SQL revision. Keep private speech out of Redis.
   if (stored.webUpload && result.text.trim()) {
     await publishWebUpload(videoId, filePath)
-    try {
-      await enqueueVideoJob(
-        'embedding',
-        { videoId, transcription: result.text },
-        'embedding-' + videoId
-      )
-    } catch {
-      logger.warn({ videoId }, 'Could not queue web embedding')
+    if (aiConfig.embeddingsEnabled) {
+      try {
+        await enqueueVideoJob(
+          'embedding',
+          { videoId, transcription: result.text },
+          'embedding-' + videoId
+        )
+      } catch {
+        logger.warn({ videoId }, 'Could not queue web embedding')
+      }
     }
   }
   return { success: true, data: { videoId } }

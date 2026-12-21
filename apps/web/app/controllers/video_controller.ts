@@ -248,11 +248,18 @@ export default class VideoUploadController {
       const video = await Video.query({ client: trx }).where('id', params.id).forUpdate().first()
       if (!video || !canViewVideo(video, auth.user!.id)) return null
       const existing = await Like.query({ client: trx })
-        .where('user_id', auth.user!.id).where('video_id', video.id).first()
+        .where('user_id', auth.user!.id)
+        .where('video_id', video.id)
+        .first()
       if (existing) await existing.delete()
       else {
         await Like.create({ userId: auth.user!.id, videoId: video.id }, { client: trx })
-        await notifyMember(trx, { type: 'like', recipientId: video.userId, actorId: auth.user!.id, videoId: video.id })
+        await notifyMember(trx, {
+          type: 'like',
+          recipientId: video.userId,
+          actorId: auth.user!.id,
+          videoId: video.id,
+        })
       }
       video.likeCount = Math.max(0, (video.likeCount ?? 0) + (existing ? -1 : 1))
       await video.save()

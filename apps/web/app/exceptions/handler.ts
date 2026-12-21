@@ -32,7 +32,10 @@ export default class HttpExceptionHandler extends ExceptionHandler {
   async handle(error: unknown, ctx: HttpContext) {
     // A rolling deployment can briefly send an asset request to the previous image.
     // Let the browser retry that URL when the new image is ready.
-    if (ctx.request.url().startsWith('/assets/') && (error as { status?: number } | null)?.status === 404) {
+    if (
+      ctx.request.url().startsWith('/assets/') &&
+      (error as { status?: number } | null)?.status === 404
+    ) {
       return ctx.response.header('Cache-Control', 'no-store').notFound()
     }
 

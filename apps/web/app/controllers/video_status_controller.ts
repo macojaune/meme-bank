@@ -35,7 +35,8 @@ function status(video: Video) {
 export default class VideoStatusController {
   async checkStatus({ request, auth }: HttpContext) {
     const { videoIds } = await request.validateUsing(ids)
-    return { data: (await statuses(auth.user!.id).whereIn('id', videoIds)).map(status) }
+    const videos = await statuses(auth.user!.id).whereIn('id', videoIds)
+    return { data: videos.map(status) }
   }
   async show({ params, response, auth }: HttpContext) {
     const video = await statuses(auth.user!.id).where('id', params.id).first()

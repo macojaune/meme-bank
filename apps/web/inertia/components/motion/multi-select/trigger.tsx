@@ -11,7 +11,7 @@ import type {
 } from "react";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "~/lib/ease";
 import { cn } from "~/lib/utils";
-import { mergeRefs } from "~/lib/merge-refs";
+import { mergeRefs } from "~/lib/merge_refs";
 import { useMultiSelectContext } from "./context";
 
 export interface MultiSelectTriggerProps {

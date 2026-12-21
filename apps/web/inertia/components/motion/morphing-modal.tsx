@@ -16,10 +16,10 @@ import {
 } from "react";
 import { EASE_OUT, SPRING_PANEL } from "~/lib/ease";
 import { focusablesIn } from "~/lib/focusable";
-import { useFocusTrap } from "~/lib/hooks/use-focus-trap";
+import { useFocusTrap } from "~/lib/hooks/use_focus_trap";
 import { useMessages } from "~/lib/i18n";
 import { PresenceGate } from "~/lib/presence-gate";
-import { useScrollLock } from "~/lib/scroll-lock";
+import { useScrollLock } from "~/lib/scroll_lock";
 import { cn } from "~/lib/utils";
 
 /** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */

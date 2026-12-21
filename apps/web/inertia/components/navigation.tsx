@@ -1,7 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react'
 import { Bell, Compass, Library, LogOut, Plus, UserRound } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
-import { useDismiss } from '~/lib/hooks/use-dismiss'
+import { useDismiss } from '~/lib/hooks/use_dismiss'
 
 const destinations = [
   { href: '/gallery', label: 'Explorer', Icon: Compass },
