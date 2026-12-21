@@ -33,15 +33,17 @@ router.get('/sitemap.xml', ({ response }) => {
 
 // Preserve a member's shared destination across sign-in. The UUID matcher limits
 // the destination to a video identifier and an optional editor action; the details endpoint enforces visibility.
-router.get('/m/:id', async ({ auth, params, request, response, session }) => {
-  const remix = request.input('action') === 'remix'
-  response.header('Cache-Control', 'private, no-store')
-  if (!(await auth.check())) {
-    session.put('sharedVideo', params.id + (remix ? '?action=remix' : ''))
-    return response.redirect('/login')
-  }
-  return response.redirect('/gallery?video=' + params.id + (remix ? '&action=remix' : ''))
-}).where('id', router.matchers.uuid())
+router
+  .get('/m/:id', async ({ auth, params, request, response, session }) => {
+    const remix = request.input('action') === 'remix'
+    response.header('Cache-Control', 'private, no-store')
+    if (!(await auth.check())) {
+      session.put('sharedVideo', params.id + (remix ? '?action=remix' : ''))
+      return response.redirect('/login')
+    }
+    return response.redirect('/gallery?video=' + params.id + (remix ? '&action=remix' : ''))
+  })
+  .where('id', router.matchers.uuid())
 
 // Public launch landing with a read-only preview of published content.
 router.get('/', async ({ inertia, auth, response }) => {
@@ -227,12 +229,19 @@ router
       .get('/remixes/:id', '#controllers/video_remixes_controller.show')
       .where('id', router.matchers.uuid())
 
-    router.group(() => {
-      router.get('/', '#controllers/video_comments_controller.index')
-      router.post('/', '#controllers/video_comments_controller.store')
-      router.patch('/:commentId', '#controllers/video_comments_controller.update').where('commentId', router.matchers.uuid())
-      router.delete('/:commentId', '#controllers/video_comments_controller.destroy').where('commentId', router.matchers.uuid())
-    }).prefix('/videos/:id/comments').where('id', router.matchers.uuid())
+    router
+      .group(() => {
+        router.get('/', '#controllers/video_comments_controller.index')
+        router.post('/', '#controllers/video_comments_controller.store')
+        router
+          .patch('/:commentId', '#controllers/video_comments_controller.update')
+          .where('commentId', router.matchers.uuid())
+        router
+          .delete('/:commentId', '#controllers/video_comments_controller.destroy')
+          .where('commentId', router.matchers.uuid())
+      })
+      .prefix('/videos/:id/comments')
+      .where('id', router.matchers.uuid())
 
     // Person routes
     router.get('/persons/search', '#controllers/persons_controller.search')
@@ -253,11 +262,19 @@ router
 
     // Video status routes (for polling processing state)
     router.post('/videos/status', '#controllers/video_status_controller.checkStatus')
-    router.get('/videos/:id/status', '#controllers/video_status_controller.show').where('id', router.matchers.uuid())
+    router
+      .get('/videos/:id/status', '#controllers/video_status_controller.show')
+      .where('id', router.matchers.uuid())
 
-    router.put('/videos/:id/bookmark', '#controllers/saved_videos_controller.store').where('id', router.matchers.uuid())
-    router.delete('/videos/:id/bookmark', '#controllers/saved_videos_controller.destroy').where('id', router.matchers.uuid())
-    router.post('/videos/:id/reports', '#controllers/video_reports_controller.store').where('id', router.matchers.uuid())
+    router
+      .put('/videos/:id/bookmark', '#controllers/saved_videos_controller.store')
+      .where('id', router.matchers.uuid())
+    router
+      .delete('/videos/:id/bookmark', '#controllers/saved_videos_controller.destroy')
+      .where('id', router.matchers.uuid())
+    router
+      .post('/videos/:id/reports', '#controllers/video_reports_controller.store')
+      .where('id', router.matchers.uuid())
 
     // Like routes (API version for AJAX calls - uses apiAuth to return 401 instead of redirect)
     router.post('/videos/:id/like', '#controllers/video_controller.toggleLike')
@@ -266,12 +283,16 @@ router
   .use(middleware.apiAuth())
 
 // A signed-in member explicitly creates a read-only token for their Mac.
-router.post('/api/raycast/token', async ({ auth, response }) => {
-  const { default: User } = await import('#models/user')
-  const token = await User.catalogTokens.create(auth.user!, ['video:read'], { name: 'MemeBank Raycast' })
-  response.header('Cache-Control', 'private, no-store')
-  return response.created({ token: token.value!.release() })
-}).use(middleware.apiAuth())
+router
+  .post('/api/raycast/token', async ({ auth, response }) => {
+    const { default: User } = await import('#models/user')
+    const token = await User.catalogTokens.create(auth.user!, ['video:read'], {
+      name: 'MemeBank Raycast',
+    })
+    response.header('Cache-Control', 'private, no-store')
+    return response.created({ token: token.value!.release() })
+  })
+  .use(middleware.apiAuth())
 
 // Protected routes
 router
@@ -280,25 +301,40 @@ router
     router.post('/logout', '#controllers/auth_controller.logout')
 
     router.get('/notifications', '#controllers/notifications_controller.index')
-    router.patch('/notifications/:id/read', '#controllers/notifications_controller.read').where('id', router.matchers.uuid())
+    router
+      .patch('/notifications/:id/read', '#controllers/notifications_controller.read')
+      .where('id', router.matchers.uuid())
     router.get('/saved', '#controllers/saved_videos_controller.index')
     router.get('/moderation', '#controllers/video_reports_controller.index')
-    router.patch('/moderation/:id', '#controllers/video_reports_controller.review').where('id', router.matchers.uuid())
+    router
+      .patch('/moderation/:id', '#controllers/video_reports_controller.review')
+      .where('id', router.matchers.uuid())
 
     // Personal playlists
-    router.group(() => {
-      router.get('/', '#controllers/playlists_controller.index')
-      router.post('/', '#controllers/playlists_controller.store')
-      router.get('/:id', '#controllers/playlists_controller.show')
-      router.patch('/:id', '#controllers/playlists_controller.update')
-      router.delete('/:id', '#controllers/playlists_controller.destroy')
-      router.post('/:id/videos/:videoId', '#controllers/playlists_controller.changeVideo')
-      router.delete('/:id/videos/:videoId', '#controllers/playlists_controller.changeVideo')
-    }).prefix('/playlists').where('id', router.matchers.uuid()).where('videoId', router.matchers.uuid())
+    router
+      .group(() => {
+        router.get('/', '#controllers/playlists_controller.index')
+        router.post('/', '#controllers/playlists_controller.store')
+        router.get('/:id', '#controllers/playlists_controller.show')
+        router.patch('/:id', '#controllers/playlists_controller.update')
+        router.delete('/:id', '#controllers/playlists_controller.destroy')
+        router.post('/:id/videos/:videoId', '#controllers/playlists_controller.changeVideo')
+        router.delete('/:id/videos/:videoId', '#controllers/playlists_controller.changeVideo')
+      })
+      .prefix('/playlists')
+      .where('id', router.matchers.uuid())
+      .where('videoId', router.matchers.uuid())
 
-    router.post('/members/:id/follow', '#controllers/member_follows_controller.store').where('id', router.matchers.uuid())
-    router.delete('/members/:id/follow', '#controllers/member_follows_controller.destroy').where('id', router.matchers.uuid())
-    router.get('/members/:id/:kind', '#controllers/member_follows_controller.index').where('id', router.matchers.uuid()).where('kind', /followers|following/)
+    router
+      .post('/members/:id/follow', '#controllers/member_follows_controller.store')
+      .where('id', router.matchers.uuid())
+    router
+      .delete('/members/:id/follow', '#controllers/member_follows_controller.destroy')
+      .where('id', router.matchers.uuid())
+    router
+      .get('/members/:id/:kind', '#controllers/member_follows_controller.index')
+      .where('id', router.matchers.uuid())
+      .where('kind', /followers|following/)
 
     router.get('/settings', '#controllers/account_settings_controller.show')
     router.patch('/settings/preferences', '#controllers/account_settings_controller.preferences')
@@ -306,7 +342,9 @@ router
     router.delete('/settings/account', '#controllers/account_settings_controller.destroy')
     router.get('/profile', '#controllers/member_profiles_controller.show')
     router.patch('/profile', '#controllers/member_profiles_controller.update')
-    router.get('/members/:id', '#controllers/member_profiles_controller.show').where('id', router.matchers.uuid())
+    router
+      .get('/members/:id', '#controllers/member_profiles_controller.show')
+      .where('id', router.matchers.uuid())
 
     router.get('/dashboard', '#controllers/collection_controller.index')
 
@@ -329,7 +367,9 @@ router
       const userLikes = await Like.query()
         .where('user_id', auth.user!.id)
         .whereHas('video', (q) => {
-          q.where((visible) => visible.where('is_published', true).orWhere('user_id', auth.user!.id))
+          q.where((visible) =>
+            visible.where('is_published', true).orWhere('user_id', auth.user!.id)
+          )
         })
         .select('video_id')
 

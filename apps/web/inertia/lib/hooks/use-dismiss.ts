@@ -1,7 +1,7 @@
-"use client";
+'use client'
 
-import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
-import { inOtherLayer, type Layer, openLayer, ownsEscape } from "~/lib/layers";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
+import { inOtherLayer, type Layer, openLayer, ownsEscape } from '~/lib/layers'
 
 /**
  * What the dismissing gesture does to the control it landed on.
@@ -12,25 +12,25 @@ import { inOtherLayer, type Layer, openLayer, ownsEscape } from "~/lib/layers";
  * be costly to trigger by accident - the dismissal then swallows the
  * activation too, so the gesture only closes.
  */
-export type DismissBehavior = "pass-through" | "consume";
+export type DismissBehavior = 'pass-through' | 'consume'
 
 /** What closed the overlay: Escape, a pointerdown outside it, or focus leaving it. */
-export type DismissReason = "escape" | "pointer" | "focus";
+export type DismissReason = 'escape' | 'pointer' | 'focus'
 
 export interface DismissOptions {
   /** Default `"pass-through"`. */
-  behavior?: DismissBehavior;
+  behavior?: DismissBehavior
   /** Dismiss on Escape as well. Default true. */
-  escape?: boolean;
+  escape?: boolean
   /** Dismiss when focus moves outside, as a combobox does on Tab. Default false. */
-  focusOutside?: boolean;
+  focusOutside?: boolean
   /**
    * Dismiss on a pointerdown outside. Default true. Turn it off for an overlay
    * whose own backdrop handles presses and only needs Escape and layering.
    */
-  outsidePress?: boolean;
+  outsidePress?: boolean
   /** Return true for an outside target that should *not* dismiss. */
-  ignore?: (target: Element) => boolean;
+  ignore?: (target: Element) => boolean
 }
 
 // preventDefault on pointerdown does not suppress the click that follows, so
@@ -44,23 +44,23 @@ export interface DismissOptions {
 // control is not the one this dismissal was owed.
 function consumeActivation(source: Event) {
   const swallow = (event: MouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    release();
-  };
+    event.preventDefault()
+    event.stopPropagation()
+    release()
+  }
   const restart = (event: Event) => {
-    if (event !== source) release();
-  };
+    if (event !== source) release()
+  }
   const release = () => {
-    window.removeEventListener("click", swallow, true);
-    window.removeEventListener("pointerdown", restart, true);
-    window.removeEventListener("pointercancel", restart, true);
-    window.removeEventListener("keydown", release, true);
-  };
-  window.addEventListener("click", swallow, true);
-  window.addEventListener("pointerdown", restart, true);
-  window.addEventListener("pointercancel", restart, true);
-  window.addEventListener("keydown", release, true);
+    window.removeEventListener('click', swallow, true)
+    window.removeEventListener('pointerdown', restart, true)
+    window.removeEventListener('pointercancel', restart, true)
+    window.removeEventListener('keydown', release, true)
+  }
+  window.addEventListener('click', swallow, true)
+  window.addEventListener('pointerdown', restart, true)
+  window.addEventListener('pointercancel', restart, true)
+  window.addEventListener('keydown', release, true)
 }
 
 /**
@@ -81,57 +81,57 @@ export function useDismiss(
   onDismiss: (reason: DismissReason) => void,
   ref: RefObject<HTMLElement | SVGElement | null> | null,
   {
-    behavior = "pass-through",
+    behavior = 'pass-through',
     escape: dismissOnEscape = true,
     focusOutside = false,
     outsidePress = true,
     ignore,
-  }: DismissOptions = {},
+  }: DismissOptions = {}
 ) {
   // Read through refs, so a callback rebuilt each render neither re-binds the
   // listeners nor moves this layer to the top of the stack.
-  const dismissRef = useRef(onDismiss);
-  const ignoreRef = useRef(ignore);
+  const dismissRef = useRef(onDismiss)
+  const ignoreRef = useRef(ignore)
   useLayoutEffect(() => {
-    dismissRef.current = onDismiss;
-    ignoreRef.current = ignore;
-  });
+    dismissRef.current = onDismiss
+    ignoreRef.current = ignore
+  })
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return
     const inside = (target: Node) =>
       Boolean(ref?.current?.contains(target)) ||
-      (target instanceof Element && Boolean(ignoreRef.current?.(target)));
-    const layer: Layer = { contains: inside, escape: dismissOnEscape };
-    const closeLayer = openLayer(layer);
+      (target instanceof Element && Boolean(ignoreRef.current?.(target)))
+    const layer: Layer = { contains: inside, escape: dismissOnEscape }
+    const closeLayer = openLayer(layer)
     const onKey = (event: KeyboardEvent) => {
-      if (!dismissOnEscape || event.key !== "Escape" || !ownsEscape(layer, event)) return;
-      event.preventDefault();
-      dismissRef.current("escape");
-    };
+      if (!dismissOnEscape || event.key !== 'Escape' || !ownsEscape(layer, event)) return
+      event.preventDefault()
+      dismissRef.current('escape')
+    }
     const onPointer = (event: PointerEvent) => {
-      const target = event.target as Element | null;
-      if (!target || inside(target)) return;
+      const target = event.target as Element | null
+      if (!target || inside(target)) return
       // Outside this overlay, but inside another open one: the gesture is
       // that overlay's to answer, and swallowing its click from behind would
       // cost the user the control they actually aimed at.
-      if (behavior === "consume" && !inOtherLayer(layer, target, { traps: false })) {
-        consumeActivation(event);
+      if (behavior === 'consume' && !inOtherLayer(layer, target, { traps: false })) {
+        consumeActivation(event)
       }
-      dismissRef.current("pointer");
-    };
+      dismissRef.current('pointer')
+    }
     const onFocus = (event: FocusEvent) => {
-      const target = event.target;
-      if (target instanceof Node && !inside(target)) dismissRef.current("focus");
-    };
-    window.addEventListener("keydown", onKey);
-    if (outsidePress) window.addEventListener("pointerdown", onPointer, true);
-    if (focusOutside) window.addEventListener("focusin", onFocus);
+      const target = event.target
+      if (target instanceof Node && !inside(target)) dismissRef.current('focus')
+    }
+    window.addEventListener('keydown', onKey)
+    if (outsidePress) window.addEventListener('pointerdown', onPointer, true)
+    if (focusOutside) window.addEventListener('focusin', onFocus)
     return () => {
-      closeLayer();
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPointer, true);
-      window.removeEventListener("focusin", onFocus);
-    };
-  }, [open, ref, behavior, dismissOnEscape, focusOutside, outsidePress]);
+      closeLayer()
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointer, true)
+      window.removeEventListener('focusin', onFocus)
+    }
+  }, [open, ref, behavior, dismissOnEscape, focusOutside, outsidePress])
 }
