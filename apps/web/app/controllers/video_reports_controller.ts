@@ -13,7 +13,7 @@ const reportInput = vine.compile(
       .string()
       .trim()
       .maxLength(1500)
-      .regex(/^[^\u0000]*$/u)
+      .regex(/^[^\0]*$/u)
       .optional(),
   })
 )

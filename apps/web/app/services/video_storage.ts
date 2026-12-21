@@ -69,7 +69,8 @@ export async function videoAssetStream(path: string, agentImport: boolean) {
   const bundled = bundledPath(key, agentImport)
   if (bundled) {
     try {
-      return (await open(bundled, 'r')).createReadStream()
+      const file = await open(bundled, 'r')
+      return file.createReadStream()
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
@@ -120,7 +121,7 @@ export async function openVideoAsset(path: string, agentImport: boolean, range?:
   })
   if (upstream.status === 416) {
     await upstream.body?.cancel()
-    const size = (await disk.getMetaData(key)).contentLength
+    const { contentLength: size } = await disk.getMetaData(key)
     return { stream: null, length: 0, range: 'bytes */' + size }
   }
   if (!upstream.ok || !upstream.body || !upstream.headers.has('content-length')) {

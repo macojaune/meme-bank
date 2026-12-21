@@ -140,9 +140,11 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
       const result = await session.request('/notifications', 'GET', undefined, true, true)
       assert.equal(result.status, 200)
       assert.include(result.headers.get('cache-control') ?? '', 'no-store')
-      return ((await result.json()) as {
-        props: { notifications: { id: string; isRead: boolean; video: {id: string} | null }[] }
-      }).props.notifications
+      return (
+        (await result.json()) as {
+          props: { notifications: { id: string; isRead: boolean; video: { id: string } | null }[] }
+        }
+      ).props.notifications
     }
     const guest = await new Session().request('/notifications')
     assert.equal(guest.status, 302)
@@ -152,19 +154,27 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.equal(initial[0].id, notification.id)
     assert.isFalse(initial[0].isRead)
     assert.isNull(initial[0].video)
-    assert.notInclude((await inbox(member)).map(item => item.id), notification.id)
-    assert.equal((await member.request(endpoint, 'PATCH', {})).status, 404)
+    const memberInbox = await inbox(member)
+    assert.notInclude(
+      memberInbox.map((item) => item.id),
+      notification.id
+    )
+    const denied = await member.request(endpoint, 'PATCH', {})
+    assert.equal(denied.status, 404)
     await recipient.request(endpoint, 'PATCH', {}, false)
     await notification.refresh()
     assert.isFalse(notification.isRead)
 
-    await notification.merge({resourceId: ownedVideo.id}).save()
-    assert.equal((await inbox(recipient))[0].video?.id, ownedVideo.id)
-    assert.equal((await recipient.request(endpoint, 'PATCH', {})).headers.get('location'), '/notifications')
+    await notification.merge({ resourceId: ownedVideo.id }).save()
+    const updatedInbox = await inbox(recipient)
+    assert.equal(updatedInbox[0].video?.id, ownedVideo.id)
+    const markRead = await recipient.request(endpoint, 'PATCH', {})
+    assert.equal(markRead.headers.get('location'), '/notifications')
     await notification.refresh()
     const readAt = notification.readAt?.toMillis()
     assert.isNumber(readAt)
-    assert.isTrue((await inbox(recipient))[0].isRead)
+    const readInbox = await inbox(recipient)
+    assert.isTrue(readInbox[0].isRead)
     await recipient.request(endpoint, 'PATCH', {})
     await notification.refresh()
     assert.equal(notification.readAt?.toMillis(), readAt)
@@ -376,14 +386,16 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     const endpoint = `/api/v1/videos/${ownedVideo.id}/comments`
     const privateEndpoint = `/api/v1/videos/${privateVideo.id}/comments`
     const anonymous = new Session()
-    assert.equal((await anonymous.request(endpoint)).status, 401)
-    assert.equal((await member.request(privateEndpoint)).status, 404)
-    assert.equal((await member.request(privateEndpoint, 'POST', { content: 'Privé' })).status, 404)
-    assert.equal((await member.request(endpoint, 'POST', { content: ' ' })).status, 422)
-    assert.equal(
-      (await member.request(endpoint, 'POST', { content: 'Sans CSRF' }, false)).status,
-      419
-    )
+    const guest = await anonymous.request(endpoint)
+    assert.equal(guest.status, 401)
+    const privateList = await member.request(privateEndpoint)
+    assert.equal(privateList.status, 404)
+    const privatePost = await member.request(privateEndpoint, 'POST', { content: 'Privé' })
+    assert.equal(privatePost.status, 404)
+    const blank = await member.request(endpoint, 'POST', { content: ' ' })
+    assert.equal(blank.status, 422)
+    const withoutCsrf = await member.request(endpoint, 'POST', { content: 'Sans CSRF' }, false)
+    assert.equal(withoutCsrf.status, 419)
     const posted = await member.request(endpoint, 'POST', { content: ' Un commentaire ' })
     assert.equal(posted.status, 201, await posted.clone().text())
     const comment = (await posted.json()) as { id: string; content: string }
@@ -393,15 +405,19 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.equal(list.comments[0].id, comment.id)
     assert.isFalse(list.comments[0].isMine)
     const url = endpoint + '/' + comment.id
-    assert.equal((await owner.request(url, 'PATCH', { content: 'Autre membre' })).status, 404)
-    assert.equal((await owner.request(url, 'DELETE', {})).status, 404)
-    assert.equal((await member.request(url, 'PATCH', { content: 'Corrigé' })).status, 204)
+    const editByOther = await owner.request(url, 'PATCH', { content: 'Autre membre' })
+    assert.equal(editByOther.status, 404)
+    const deleteByOther = await owner.request(url, 'DELETE', {})
+    assert.equal(deleteByOther.status, 404)
+    const edited = await member.request(url, 'PATCH', { content: 'Corrigé' })
+    assert.equal(edited.status, 204)
     const reread = await member.request(endpoint)
     assert.equal(
       ((await reread.json()) as { comments: { content: string }[] }).comments[0].content,
       'Corrigé'
     )
-    assert.equal((await member.request(url, 'DELETE', {})).status, 204)
+    const deleted = await member.request(url, 'DELETE', {})
+    assert.equal(deleted.status, 204)
     const after = await member.request(endpoint)
     assert.deepEqual(((await after.json()) as { comments: unknown[] }).comments, [])
   })
@@ -569,22 +585,25 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
       { id: related.id, title: 'Associé' },
     ])
     const share = '/m/' + ownedVideo.id
+    const remixLink = await member.request(share + '?action=remix')
     assert.equal(
-      (await member.request(share + '?action=remix')).headers.get('location'),
+      remixLink.headers.get('location'),
       '/gallery?video=' + ownedVideo.id + '&action=remix'
     )
     for (const action of ['', '?action=remix']) {
       const recipient = new Session()
       const link = share + action
-      assert.equal((await recipient.request(link)).headers.get('location'), '/login')
+      const guest = await recipient.request(link)
+      assert.equal(guest.headers.get('location'), '/login')
       await recipient.request('/login')
       const login = await recipient.request('/login', 'POST', {
         email: 'member@example.invalid',
         password,
       })
       assert.equal(login.headers.get('location'), link)
+      const destination = await recipient.request(link)
       assert.equal(
-        (await recipient.request(link)).headers.get('location'),
+        destination.headers.get('location'),
         '/gallery?video=' + ownedVideo.id + (action ? '&action=remix' : '')
       )
     }
@@ -593,7 +612,8 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert,
   }) => {
     const endpoint = '/members/' + ownedVideo.userId
-    assert.equal((await new Session().request(endpoint)).headers.get('location'), '/login')
+    const guest = await new Session().request(endpoint)
+    assert.equal(guest.headers.get('location'), '/login')
     const edit = await owner.request('/profile', 'PATCH', {
       displayName: 'Nom affiché',
       bio: 'Ma bio',
@@ -629,9 +649,12 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
   }) => {
     const endpoint = '/members/' + ownedVideo.userId
     const url = endpoint + '/follow'
-    assert.equal((await owner.request(url, 'POST', {})).status, 400)
-    for (let i = 0; i < 2; i++)
-      assert.equal((await member.request(url, 'POST', {})).headers.get('location'), endpoint)
+    const selfFollow = await owner.request(url, 'POST', {})
+    assert.equal(selfFollow.status, 400)
+    for (let i = 0; i < 2; i++) {
+      const follow = await member.request(url, 'POST', {})
+      assert.equal(follow.headers.get('location'), endpoint)
+    }
     await editor.request(url, 'DELETE', {})
     const subscribers = async () => {
       const response = await owner.request(endpoint + '/followers', 'GET', undefined, true, true)
@@ -654,24 +677,30 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
       ),
       [ownedVideo.userId]
     )
-    assert.equal((await member.request(url, 'DELETE', {})).headers.get('location'), endpoint)
+    const unfollow = await member.request(url, 'DELETE', {})
+    assert.equal(unfollow.headers.get('location'), endpoint)
     assert.lengthOf(await subscribers(), 0)
   })
 
   test('playlists support replay, edits and removal with owner-only access', async ({ assert }) => {
     const input = { name: 'Ma liste', description: 'À revoir' }
     const create = await owner.request('/playlists', 'POST', input)
-    const path = create.headers.get('location')!
-    assert.match(path, /^\/playlists\/[a-f0-9-]{36}$/)
-    const url = path + '/videos/' + ownedVideo.id
-    for (let i = 0; i < 2; i++)
-      assert.equal((await owner.request(url, 'POST', {})).headers.get('location'), path)
-    assert.equal((await member.request(path)).status, 404)
-    assert.equal((await member.request(url, 'DELETE', {})).status, 404)
-    assert.equal((await member.request('/playlists?add=' + privateVideo.id)).status, 404)
-    await owner.request(path, 'PATCH', { name: 'Renommée', description: '' })
+    const playlistPath = create.headers.get('location')!
+    assert.match(playlistPath, /^\/playlists\/[a-f0-9-]{36}$/)
+    const url = playlistPath + '/videos/' + ownedVideo.id
+    for (let i = 0; i < 2; i++) {
+      const addVideo = await owner.request(url, 'POST', {})
+      assert.equal(addVideo.headers.get('location'), playlistPath)
+    }
+    const otherRead = await member.request(playlistPath)
+    assert.equal(otherRead.status, 404)
+    const otherRemoval = await member.request(url, 'DELETE', {})
+    assert.equal(otherRemoval.status, 404)
+    const privateAddition = await member.request('/playlists?add=' + privateVideo.id)
+    assert.equal(privateAddition.status, 404)
+    await owner.request(playlistPath, 'PATCH', { name: 'Renommée', description: '' })
     const read = async () => {
-      const res = await owner.request(path, 'GET', undefined, true, true)
+      const res = await owner.request(playlistPath, 'GET', undefined, true, true)
       assert.equal(res.status, 200)
       return ((await res.json()) as { props: { list: { name: string }; videos: { id: string }[] } })
         .props
@@ -683,143 +712,277 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
       [ownedVideo.id]
     )
     await owner.request(url, 'DELETE', {})
-    assert.lengthOf((await read()).videos, 0)
-    await owner.request(path, 'DELETE', {})
-    assert.equal((await owner.request(path)).status, 404)
+    const afterRemoval = await read()
+    assert.lengthOf(afterRemoval.videos, 0)
+    await owner.request(playlistPath, 'DELETE', {})
+    const afterDeletion = await owner.request(playlistPath)
+    assert.equal(afterDeletion.status, 404)
   })
-  test('filters gallery results and keeps individual search history private', async ({assert}) => {
+  test('filters gallery results and keeps individual search history private', async ({
+    assert,
+  }) => {
     const history = '/api/v1/search/history'
     const catalog = '/api/v1/search'
-    const readHistory = async (session:Session) => await (await session.request(history)).json() as {recent:string[];trending:string[]}
-    const results = async (query:string) => await (await member.request(catalog+query)).json() as {data:{id:string}[]}
-    assert.equal((await new Session().request(history)).status,401)
-    assert.equal((await member.request(history,'POST',{term:'secret'},false)).status,419)
-    assert.equal((await member.request(catalog+'?since=2026-02-30')).status,400)
-    assert.equal((await member.request(catalog+'?minViews=-1')).status,400)
-    await ownedVideo.merge({ viewCount: 42, region:'guyane' }).save()
+    const readHistory = async (session: Session) => {
+      const response = await session.request(history)
+      return (await response.json()) as { recent: string[]; trending: string[] }
+    }
+    const results = async (query: string) => {
+      const response = await member.request(catalog + query)
+      return (await response.json()) as { data: { id: string }[] }
+    }
+    const guest = await new Session().request(history)
+    assert.equal(guest.status, 401)
+    const withoutCsrf = await member.request(history, 'POST', { term: 'secret' }, false)
+    assert.equal(withoutCsrf.status, 419)
+    const invalidDate = await member.request(catalog + '?since=2026-02-30')
+    assert.equal(invalidDate.status, 400)
+    const invalidViews = await member.request(catalog + '?minViews=-1')
+    assert.equal(invalidViews.status, 400)
+    await ownedVideo.merge({ viewCount: 42, region: 'guyane' }).save()
     const filters = '?region=guyane&minViews=42&since=2020-01-01&sortBy=views'
     const first = await results(filters)
-    assert.include(first.data.map((v:{id:string})=>v.id),ownedVideo.id)
-    const empty=await results(filters.replace('42','43'))
-    assert.notInclude(empty.data.map((v:{id:string})=>v.id),ownedVideo.id)
+    assert.include(
+      first.data.map((v: { id: string }) => v.id),
+      ownedVideo.id
+    )
+    const empty = await results(filters.replace('42', '43'))
+    assert.notInclude(
+      empty.data.map((v: { id: string }) => v.id),
+      ownedVideo.id
+    )
     const term = 'Expression personnelle'
-    await owner.request(history,'POST',{term})
-    await owner.request(history,'POST',{term})
-    assert.deepEqual((await readHistory(owner)).recent,[term.toLowerCase()])
-    assert.deepEqual((await readHistory(member)).recent,[])
+    await owner.request(history, 'POST', { term })
+    await owner.request(history, 'POST', { term })
+    const ownerHistory = await readHistory(owner)
+    assert.deepEqual(ownerHistory.recent, [term.toLowerCase()])
+    const memberHistory = await readHistory(member)
+    assert.deepEqual(memberHistory.recent, [])
     // A published catalog label may trend; shared free text never does.
     const categoryId = randomUUID()
-    await db.table('categories').insert({id:categoryId,name:'Collection test',slug:categoryId,created_at:new Date()})
-    await db.table('video_categories').insert({id:randomUUID(),video_id:ownedVideo.id,category_id:categoryId,created_at:new Date()})
-    for (const session of [owner,member]) {
-      await session.request(history,'POST',{term:'Collection test'})
-      await session.request(history,'POST',{term})
+    await db
+      .table('categories')
+      .insert({ id: categoryId, name: 'Collection test', slug: categoryId, created_at: new Date() })
+    await db.table('video_categories').insert({
+      id: randomUUID(),
+      video_id: ownedVideo.id,
+      category_id: categoryId,
+      created_at: new Date(),
+    })
+    for (const session of [owner, member]) {
+      await session.request(history, 'POST', { term: 'Collection test' })
+      await session.request(history, 'POST', { term })
     }
-    const popular=await readHistory(editor)
-    assert.deepEqual(popular.trending,['Collection test'])
-    assert.deepEqual(popular.recent,[])
-    assert.equal((await owner.request(history,'DELETE',{})).status,204)
-    assert.deepEqual((await readHistory(owner)).recent,[])
-    assert.include((await readHistory(member)).recent,term.toLowerCase())
+    const popular = await readHistory(editor)
+    assert.deepEqual(popular.trending, ['Collection test'])
+    assert.deepEqual(popular.recent, [])
+    const clearHistory = await owner.request(history, 'DELETE', {})
+    assert.equal(clearHistory.status, 204)
+    const clearedHistory = await readHistory(owner)
+    assert.deepEqual(clearedHistory.recent, [])
+    const retainedHistory = await readHistory(member)
+    assert.include(retainedHistory.recent, term.toLowerCase())
   })
 
-  test('members report published videos and a designated reviewer handles the queue',async ({assert})=>{
-    const endpoint='/api/v1/videos/'+ownedVideo.id+'/reports'
-    const payload={reason:'spam',description:'Signalement de recette'}
-    assert.equal((await new Session().request(endpoint,'POST',payload)).status,419)
-    assert.equal((await member.request('/api/v1/videos/'+privateVideo.id+'/reports','POST',payload)).status,404)
-    assert.equal((await member.request(endpoint,'POST',{reason:'unknown'})).status,422)
-    assert.equal((await member.request(endpoint,'POST',payload)).status,201)
-    assert.equal((await member.request(endpoint,'POST',payload)).status,200)
-    assert.equal((await owner.request(endpoint,'POST',payload)).status,201)
-    const row=await db.from('reports').where('video_id',ownedVideo.id).firstOrFail()
-    assert.equal((await member.request('/moderation')).status,403)
-    assert.equal((await member.request('/moderation/'+row.id,'PATCH',{status:'resolved'})).status,403)
-    const reviewer=await User.findByOrFail('email','editor@example.invalid')
-    await reviewer.merge({canReviewReports:true}).save()
-    const result=await editor.request('/moderation','GET',undefined,true,true)
-    assert.equal(result.status,200)
-    const page=await result.json() as {props:{entries:{reporters:number}[]}}
-    assert.deepEqual(page.props.entries.map(r=>r.reporters),[2,2])
-    assert.equal((await editor.request('/moderation/'+row.id,'PATCH',{status:'resolved'})).headers.get('location'),'/moderation')
-    assert.equal((await db.from('reports').where('id',row.id).firstOrFail()).admin_id,reviewer.id)
-    await editor.request('/moderation/'+row.id,'PATCH',{status:'dismissed'})
-    assert.equal((await db.from('reports').where('id',row.id).firstOrFail()).status,'resolved')
+  test('members report published videos and a designated reviewer handles the queue', async ({
+    assert,
+  }) => {
+    const endpoint = '/api/v1/videos/' + ownedVideo.id + '/reports'
+    const payload = { reason: 'spam', description: 'Signalement de recette' }
+    const guest = await new Session().request(endpoint, 'POST', payload)
+    assert.equal(guest.status, 419)
+    const privateReport = await member.request(
+      '/api/v1/videos/' + privateVideo.id + '/reports',
+      'POST',
+      payload
+    )
+    assert.equal(privateReport.status, 404)
+    const invalidReason = await member.request(endpoint, 'POST', { reason: 'unknown' })
+    assert.equal(invalidReason.status, 422)
+    const firstReport = await member.request(endpoint, 'POST', payload)
+    assert.equal(firstReport.status, 201)
+    const repeatedReport = await member.request(endpoint, 'POST', payload)
+    assert.equal(repeatedReport.status, 200)
+    const secondReport = await owner.request(endpoint, 'POST', payload)
+    assert.equal(secondReport.status, 201)
+    const row = await db.from('reports').where('video_id', ownedVideo.id).firstOrFail()
+    const deniedQueue = await member.request('/moderation')
+    assert.equal(deniedQueue.status, 403)
+    const deniedReview = await member.request('/moderation/' + row.id, 'PATCH', {
+      status: 'resolved',
+    })
+    assert.equal(deniedReview.status, 403)
+    const reviewer = await User.findByOrFail('email', 'editor@example.invalid')
+    await reviewer.merge({ canReviewReports: true }).save()
+    const result = await editor.request('/moderation', 'GET', undefined, true, true)
+    assert.equal(result.status, 200)
+    const page = (await result.json()) as { props: { entries: { reporters: number }[] } }
+    assert.deepEqual(
+      page.props.entries.map((r) => r.reporters),
+      [2, 2]
+    )
+    const resolution = await editor.request('/moderation/' + row.id, 'PATCH', {
+      status: 'resolved',
+    })
+    assert.equal(resolution.headers.get('location'), '/moderation')
+    const reviewed = await db.from('reports').where('id', row.id).firstOrFail()
+    assert.equal(reviewed.admin_id, reviewer.id)
+    await editor.request('/moderation/' + row.id, 'PATCH', { status: 'dismissed' })
+    const afterDismissal = await db.from('reports').where('id', row.id).firstOrFail()
+    assert.equal(afterDismissal.status, 'resolved')
   })
 
-  test('watch-later entries are private, idempotent, and filtered by current video visibility',async({assert})=>{
-    const url='/api/v1/videos/'+ownedVideo.id+'/bookmark'
-    const saved=async (s:Session)=>{
-      const res=await s.request('/saved','GET',undefined,true,true)
-      assert.equal(res.status,200)
-      return ((await res.json()) as {props:{videos:{id:string}[]}}).props.videos.map(v=>v.id)
+  test('watch-later entries are private, idempotent, and filtered by current video visibility', async ({
+    assert,
+  }) => {
+    const url = '/api/v1/videos/' + ownedVideo.id + '/bookmark'
+    const saved = async (s: Session) => {
+      const res = await s.request('/saved', 'GET', undefined, true, true)
+      assert.equal(res.status, 200)
+      return ((await res.json()) as { props: { videos: { id: string }[] } }).props.videos.map(
+        (v) => v.id
+      )
     }
-    assert.equal((await member.request(url,'PUT',{},false)).status,419)
-    assert.equal((await member.request('/api/v1/videos/'+privateVideo.id+'/bookmark','PUT',{})).status,404)
-    assert.equal((await member.request(url,'PUT',{})).status,200)
-    await member.request(url,'PUT',{})
-    assert.deepEqual(await saved(member),[ownedVideo.id])
-    assert.deepEqual(await saved(owner),[])
-    await ownedVideo.merge({isPublished:false}).save()
-    assert.deepEqual(await saved(member),[])
-    await ownedVideo.merge({isPublished:true}).save()
-    await owner.request(url,'DELETE',{})
-    assert.deepEqual(await saved(member),[ownedVideo.id])
-    await member.request(url,'DELETE',{})
-    assert.deepEqual(await saved(member),[])
+    const withoutCsrf = await member.request(url, 'PUT', {}, false)
+    assert.equal(withoutCsrf.status, 419)
+    const privateBookmark = await member.request(
+      '/api/v1/videos/' + privateVideo.id + '/bookmark',
+      'PUT',
+      {}
+    )
+    assert.equal(privateBookmark.status, 404)
+    const bookmark = await member.request(url, 'PUT', {})
+    assert.equal(bookmark.status, 200)
+    await member.request(url, 'PUT', {})
+    assert.deepEqual(await saved(member), [ownedVideo.id])
+    assert.deepEqual(await saved(owner), [])
+    await ownedVideo.merge({ isPublished: false }).save()
+    assert.deepEqual(await saved(member), [])
+    await ownedVideo.merge({ isPublished: true }).save()
+    await owner.request(url, 'DELETE', {})
+    assert.deepEqual(await saved(member), [ownedVideo.id])
+    await member.request(url, 'DELETE', {})
+    assert.deepEqual(await saved(member), [])
   })
 
-  test('account settings require the current password and preserve anonymous shared videos', async ({ assert }) => {
-    const user = await User.create({email: randomUUID()+'@example.invalid', fullName:'Ancien auteur',password})
+  test('account settings require the current password and preserve anonymous shared videos', async ({
+    assert,
+  }) => {
+    const user = await User.create({
+      email: randomUUID() + '@example.invalid',
+      fullName: 'Ancien auteur',
+      password,
+    })
     const session = new Session()
     await session.login(user)
-    const fields = {userId:user.id,title:'Archive',filePath:'qa/archive.mp4',uploadDate:DateTime.now(),skipAutoTranscription:true}
-    const shared = await Video.create({...fields,isPublished:true})
-    const draft = await Video.create({...fields,isPublished:false})
-    const prefs = {emailNotifications:false, allowComments:false}
-    assert.equal((await session.request('/settings/preferences','PATCH',prefs,false)).status,419)
-    assert.equal((await session.request('/settings/preferences','PATCH',prefs)).status,204)
-    const saved = await db.from('user_settings').where('user_id',user.id).firstOrFail()
+    const fields = {
+      userId: user.id,
+      title: 'Archive',
+      filePath: 'qa/archive.mp4',
+      uploadDate: DateTime.now(),
+      skipAutoTranscription: true,
+    }
+    const shared = await Video.create({ ...fields, isPublished: true })
+    const draft = await Video.create({ ...fields, isPublished: false })
+    const prefs = { emailNotifications: false, allowComments: false }
+    const withoutCsrf = await session.request('/settings/preferences', 'PATCH', prefs, false)
+    assert.equal(withoutCsrf.status, 419)
+    const preferences = await session.request('/settings/preferences', 'PATCH', prefs)
+    assert.equal(preferences.status, 204)
+    const saved = await db.from('user_settings').where('user_id', user.id).firstOrFail()
     assert.isFalse(saved.email_notifications)
-    assert.equal((await member.request('/api/v1/videos/'+shared.id+'/comments','POST',{content:'Commentaire'})).status,403)
+    const disabledComment = await member.request(
+      '/api/v1/videos/' + shared.id + '/comments',
+      'POST',
+      {
+        content: 'Commentaire',
+      }
+    )
+    assert.equal(disabledComment.status, 403)
     const newPass = randomUUID()
-    const credentials = {currentPassword:password,password:newPass,passwordConfirmation:newPass}
-    assert.equal((await session.request('/settings/password','PATCH',{...credentials,currentPassword:'incorrect'})).status,422)
-    assert.equal((await session.request('/settings/password','PATCH',credentials)).status,204)
+    const credentials = {
+      currentPassword: password,
+      password: newPass,
+      passwordConfirmation: newPass,
+    }
+    const incorrectPassword = await session.request('/settings/password', 'PATCH', {
+      ...credentials,
+      currentPassword: 'incorrect',
+    })
+    assert.equal(incorrectPassword.status, 422)
+    const changedPassword = await session.request('/settings/password', 'PATCH', credentials)
+    assert.equal(changedPassword.status, 204)
     const endpoint = '/settings/account'
-    assert.equal((await session.request(endpoint,'DELETE',{currentPassword:password,confirmed:true})).status,422)
-    assert.equal((await session.request(endpoint,'DELETE',{currentPassword:newPass,confirmed:false})).status,422)
-    assert.equal((await session.request(endpoint,'DELETE',{currentPassword:newPass,confirmed:true},false)).status,419)
+    const oldPassword = await session.request(endpoint, 'DELETE', {
+      currentPassword: password,
+      confirmed: true,
+    })
+    assert.equal(oldPassword.status, 422)
+    const unconfirmed = await session.request(endpoint, 'DELETE', {
+      currentPassword: newPass,
+      confirmed: false,
+    })
+    assert.equal(unconfirmed.status, 422)
+    const deleteWithoutCsrf = await session.request(
+      endpoint,
+      'DELETE',
+      { currentPassword: newPass, confirmed: true },
+      false
+    )
+    assert.equal(deleteWithoutCsrf.status, 419)
     assert.isNotNull(await User.find(user.id))
-    assert.equal((await session.request(endpoint,'DELETE',{currentPassword:newPass,confirmed:true})).status,204)
+    const deletion = await session.request(endpoint, 'DELETE', {
+      currentPassword: newPass,
+      confirmed: true,
+    })
+    assert.equal(deletion.status, 204)
     assert.isNull(await User.find(user.id))
-    assert.isNull(await db.from('user_settings').where('user_id',user.id).first())
+    assert.isNull(await db.from('user_settings').where('user_id', user.id).first())
     await shared.refresh()
     await draft.refresh()
     assert.isNull(shared.userId)
     assert.isTrue(shared.isPublished)
     assert.isNull(draft.userId)
     assert.isFalse(draft.isPublished)
-    assert.equal((await member.request('/members/'+user.id)).status,404)
-    assert.equal((await member.request('/api/v1/videos/'+shared.id+'/details')).status,200)
-    assert.equal((await member.request('/api/v1/videos/'+draft.id+'/details')).status,404)
-    assert.equal((await member.request('/videos/'+shared.id,'DELETE',{})).status,403)
-    assert.equal((await session.request('/api/v1/videos/'+shared.id+'/details')).status,401)
+    const deletedProfile = await member.request('/members/' + user.id)
+    assert.equal(deletedProfile.status, 404)
+    const publicDetails = await member.request('/api/v1/videos/' + shared.id + '/details')
+    assert.equal(publicDetails.status, 200)
+    const draftDetails = await member.request('/api/v1/videos/' + draft.id + '/details')
+    assert.equal(draftDetails.status, 404)
+    const deniedDeletion = await member.request('/videos/' + shared.id, 'DELETE', {})
+    assert.equal(deniedDeletion.status, 403)
+    const expiredSession = await session.request('/api/v1/videos/' + shared.id + '/details')
+    assert.equal(expiredSession.status, 401)
   })
 
-  test('updates the video like and its counter together and refuses an unprotected write', async ({ assert }) => {
+  test('updates the video like and its counter together and refuses an unprotected write', async ({
+    assert,
+  }) => {
     const endpoint = '/api/v1/videos/' + ownedVideo.id + '/like'
-    assert.equal((await member.request(endpoint, 'POST', {}, false)).status, 419)
-    assert.equal((await member.request('/api/v1/videos/'+privateVideo.id+'/like','POST',{})).status,404)
+    const withoutCsrf = await member.request(endpoint, 'POST', {}, false)
+    assert.equal(withoutCsrf.status, 419)
+    const privateLike = await member.request(
+      '/api/v1/videos/' + privateVideo.id + '/like',
+      'POST',
+      {}
+    )
+    assert.equal(privateLike.status, 404)
     await ownedVideo.refresh()
     const before = ownedVideo.likeCount
-    const results = await Promise.all([member.request(endpoint,'POST',{}), owner.request(endpoint,'POST',{})])
-    assert.deepEqual(results.map(r => r.status), [200,200])
+    const results = await Promise.all([
+      member.request(endpoint, 'POST', {}),
+      owner.request(endpoint, 'POST', {}),
+    ])
+    assert.deepEqual(
+      results.map((r) => r.status),
+      [200, 200]
+    )
     await ownedVideo.refresh()
-    assert.equal(ownedVideo.likeCount,before+2)
-    const removed=await member.request(endpoint,'POST',{})
-    assert.deepEqual(await removed.json(),{success:true,isLiked:false,likeCount:before+1})
-    await owner.request(endpoint,'POST',{})
+    assert.equal(ownedVideo.likeCount, before + 2)
+    const removed = await member.request(endpoint, 'POST', {})
+    assert.deepEqual(await removed.json(), { success: true, isLiked: false, likeCount: before + 1 })
+    await owner.request(endpoint, 'POST', {})
   })
 
   test('collection isolates drafts, remix identity and favorites from watch-later entries', async ({
@@ -845,8 +1008,10 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
         }
       ).props
     }
-    assert.equal((await new Session().request('/dashboard')).headers.get('location'), '/login')
-    assert.isEmpty((await collection(mine)).videos)
+    const guest = await new Session().request('/dashboard')
+    assert.equal(guest.headers.get('location'), '/login')
+    const initialCollection = await collection(mine)
+    assert.isEmpty(initialCollection.videos)
     const common = {
       userId: creator.id,
       filePath: 'videos/fixture.mp4',
@@ -879,19 +1044,27 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.isTrue(list.videos.find((video) => video.id === remix.id)?.isRemix)
     assert.isFalse(list.videos.find((video) => video.id === original.id)?.isRemix)
     assert.notProperty(list.videos[0], 'remixedFromVideoId')
-    assert.isEmpty((await collection(other)).videos)
+    const otherCollection = await collection(other)
+    assert.isEmpty(otherCollection.videos)
     const endpoint = '/api/v1/videos/' + original.id
-    assert.equal((await other.request(endpoint + '/bookmark', 'PUT', {})).status, 200)
-    assert.isEmpty((await collection(other)).likedVideos)
-    assert.equal((await other.request(endpoint + '/like', 'POST', {})).status, 200)
+    const bookmark = await other.request(endpoint + '/bookmark', 'PUT', {})
+    assert.equal(bookmark.status, 200)
+    const afterBookmark = await collection(other)
+    assert.isEmpty(afterBookmark.likedVideos)
+    const like = await other.request(endpoint + '/like', 'POST', {})
+    assert.equal(like.status, 200)
+    const afterLike = await collection(other)
     assert.deepEqual(
-      (await collection(other)).likedVideos.map((video) => video.id),
+      afterLike.likedVideos.map((video) => video.id),
       [original.id]
     )
-    assert.isEmpty((await collection(mine)).likedVideos)
+    const creatorCollection = await collection(mine)
+    assert.isEmpty(creatorCollection.likedVideos)
     await original.merge({ isPublished: false }).save()
-    assert.isEmpty((await collection(other)).likedVideos)
-    assert.equal((await other.request(endpoint + '/details')).status, 404)
+    const afterUnpublishing = await collection(other)
+    assert.isEmpty(afterUnpublishing.likedVideos)
+    const hiddenDetails = await other.request(endpoint + '/details')
+    assert.equal(hiddenDetails.status, 404)
     const gallery = await other.request('/gallery', 'GET', undefined, true, true)
     assert.equal(gallery.status, 200)
     assert.notInclude(await gallery.text(), original.id)
@@ -1053,22 +1226,31 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     for (let i = 0; i < 2; i++) await member.request(follow, 'POST', {})
     await member.request(follow, 'DELETE', {})
     await member.request(follow, 'POST', {})
-    for (let i = 0; i < 3; i++)
-      assert.equal((await member.request(base + '/like', 'POST', {})).status, 200)
-    assert.equal(
-      (await member.request(base + '/comments', 'POST', { content: 'Extrait privé' })).status,
-      201
-    )
-    assert.equal(
-      (await authorSession.request(base + '/comments', 'POST', { content: 'Mon commentaire' }))
-        .status,
-      201
-    )
-    const corrections = await Promise.all([correct(member, 'Corrigée'), correct(member, 'Corrigée')])
+    for (let i = 0; i < 3; i++) {
+      const like = await member.request(base + '/like', 'POST', {})
+      assert.equal(like.status, 200)
+    }
+    const memberComment = await member.request(base + '/comments', 'POST', {
+      content: 'Extrait privé',
+    })
+    assert.equal(memberComment.status, 201)
+    const authorComment = await authorSession.request(base + '/comments', 'POST', {
+      content: 'Mon commentaire',
+    })
+    assert.equal(authorComment.status, 201)
+    const corrections = await Promise.all([
+      correct(member, 'Corrigée'),
+      correct(member, 'Corrigée'),
+    ])
     assert.isTrue(corrections.every((r) => r.status === 302 || r.status === 303))
     await correct(authorSession, 'Correction personnelle')
     const notes = await rows()
-    assert.deepEqual(notes.map((row) => row.type).sort(), ['comment', 'correction', 'follow', 'like'])
+    assert.deepEqual(notes.map((row) => row.type).sort(), [
+      'comment',
+      'correction',
+      'follow',
+      'like',
+    ])
     assert.isTrue(
       notes.every(
         (row) =>
@@ -1097,7 +1279,8 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.lengthOf(await rows(), 5)
     assert.lengthOf(await entries(), 2)
     await video.merge({ isPublished: false }).save()
-    assert.equal((await correct(member, 'Correction refusée')).status, 404)
+    const deniedCorrection = await correct(member, 'Correction refusée')
+    assert.equal(deniedCorrection.status, 404)
     assert.lengthOf(await rows(), 5)
   })
 
@@ -1165,7 +1348,8 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
       outside.id
     )
     assert.isFalse(family.related.some((v) => family.versions.some((row) => row.id === v.id)))
-    assert.lengthOf((await read(owner, root)).versions, 5)
+    const ownerFamily = await read(owner, root)
+    assert.lengthOf(ownerFamily.versions, 5)
     for (const asset of ['details', 'media', 'thumbnail']) {
       const denied = await member.request('/api/v1/videos/' + privateBranch.id + '/' + asset)
       assert.equal(denied.status, 404)
@@ -1178,7 +1362,8 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     )
     assert.equal(edit.status, 404)
     await creator.delete()
-    assert.isNull((await read(member, leaf)).versions[0].author)
+    const afterCreatorDeletion = await read(member, leaf)
+    assert.isNull(afterCreatorDeletion.versions[0].author)
     await root.merge({ isPublished: false, title: 'Original masqué' }).save()
     const hiddenRoot = await read(member, leaf)
     assert.deepEqual(hiddenRoot.source, { id: child.id, title: child.title })
@@ -1197,11 +1382,13 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     assert.isNull(cut.versions[0].parentId)
     assert.notInclude(JSON.stringify(cut), child.id)
     assert.notInclude(JSON.stringify(cut), child.title)
+    const visibleRoot = await read(member, root)
     assert.sameMembers(
-      (await read(member, root)).versions.map((v) => v.id),
+      visibleRoot.versions.map((v) => v.id),
       [root.id, sibling.id]
     )
-    assert.equal((await read(owner, leaf)).source?.id, child.id)
+    const ownerLeaf = await read(owner, leaf)
+    assert.equal(ownerLeaf.source?.id, child.id)
 
     await db.table('video_remixes').insert({
       id: randomUUID(),
