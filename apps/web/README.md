@@ -260,7 +260,6 @@ Routes under `/api/v1` require a signed-in member. Raycast can also use a scoped
 - `GET /upload`
 - `GET /videos/stream/:id`
 - `POST /videos/upload`
-- `GET /videos`
 - `GET /videos/:id`
 - `POST /videos/:id/publish`
 - `GET /videos/:id/url`
