@@ -685,22 +685,22 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
   test('playlists support replay, edits and removal with owner-only access', async ({ assert }) => {
     const input = { name: 'Ma liste', description: 'À revoir' }
     const create = await owner.request('/playlists', 'POST', input)
-    const path = create.headers.get('location')!
-    assert.match(path, /^\/playlists\/[a-f0-9-]{36}$/)
-    const url = path + '/videos/' + ownedVideo.id
+    const playlistPath = create.headers.get('location')!
+    assert.match(playlistPath, /^\/playlists\/[a-f0-9-]{36}$/)
+    const url = playlistPath + '/videos/' + ownedVideo.id
     for (let i = 0; i < 2; i++) {
       const addVideo = await owner.request(url, 'POST', {})
-      assert.equal(addVideo.headers.get('location'), path)
+      assert.equal(addVideo.headers.get('location'), playlistPath)
     }
-    const otherRead = await member.request(path)
+    const otherRead = await member.request(playlistPath)
     assert.equal(otherRead.status, 404)
     const otherRemoval = await member.request(url, 'DELETE', {})
     assert.equal(otherRemoval.status, 404)
     const privateAddition = await member.request('/playlists?add=' + privateVideo.id)
     assert.equal(privateAddition.status, 404)
-    await owner.request(path, 'PATCH', { name: 'Renommée', description: '' })
+    await owner.request(playlistPath, 'PATCH', { name: 'Renommée', description: '' })
     const read = async () => {
-      const res = await owner.request(path, 'GET', undefined, true, true)
+      const res = await owner.request(playlistPath, 'GET', undefined, true, true)
       assert.equal(res.status, 200)
       return ((await res.json()) as { props: { list: { name: string }; videos: { id: string }[] } })
         .props
@@ -714,8 +714,8 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     await owner.request(url, 'DELETE', {})
     const afterRemoval = await read()
     assert.lengthOf(afterRemoval.videos, 0)
-    await owner.request(path, 'DELETE', {})
-    const afterDeletion = await owner.request(path)
+    await owner.request(playlistPath, 'DELETE', {})
+    const afterDeletion = await owner.request(playlistPath)
     assert.equal(afterDeletion.status, 404)
   })
   test('filters gallery results and keeps individual search history private', async ({

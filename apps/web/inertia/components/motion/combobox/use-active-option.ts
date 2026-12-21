@@ -93,12 +93,12 @@ export function useActiveOption({ open, ...options }: Options & { open: boolean 
   // Steps from the option the cursor really resolves to, inside the update, so
   // that two keys landing in one batch move two rows rather than one.
   const moveActive = useCallback((direction: 1 | -1 | 'first' | 'last') => {
-    const options = latest.current
+    const currentOptions = latest.current
     // While closed the list is still filtering by the query it was open
     // with, so a step taken now would be measured against rows the next
     // render replaces. Opening is the caller's job; stepping waits for it.
-    if (!options.open) return
-    const rows = options.enabledItems
+    if (!currentOptions.open) return
+    const rows = currentOptions.enabledItems
     const last = rows.length - 1
     if (last < 0) {
       setCursor(null)
@@ -108,7 +108,7 @@ export function useActiveOption({ open, ...options }: Options & { open: boolean 
       // `resolveActive` always lands on a member of `enabledItems` once the
       // list is non-empty, which the early return above guarantees, so there
       // is always a row to step from.
-      const from = resolveActive(current, options)
+      const from = resolveActive(current, currentOptions)
       const at = rows.findIndex((item) => item.value === from)
       const index =
         direction === 'first'
@@ -116,7 +116,7 @@ export function useActiveOption({ open, ...options }: Options & { open: boolean 
           : direction === 'last'
             ? last
             : (at + direction + rows.length) % rows.length
-      return { value: rows[index].value, query: options.query }
+      return { value: rows[index].value, query: currentOptions.query }
     })
   }, [])
 
