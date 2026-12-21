@@ -248,12 +248,15 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     const session = new WebSession()
     await session.request('/login', { inertia: true })
     const route = '/api/raycast/token'
-    assert.equal((await session.request(route, { post: true })).status, 401)
-    assert.equal((await session.login(owner.email)).headers.get('location'), '/gallery')
+    const guest = await session.request(route, { post: true })
+    assert.equal(guest.status, 401)
+    const login = await session.login(owner.email)
+    assert.equal(login.headers.get('location'), '/gallery')
     const ownedTokens = () =>
       db.from('video_upload_tokens').where({ type: 'video_catalog_token', tokenable_id: owner.id })
     const before = await ownedTokens().count('* as total').firstOrFail()
-    assert.equal((await session.request(route, { post: true, skipCsrf: true })).status, 302)
+    const withoutCsrf = await session.request(route, { post: true, skipCsrf: true })
+    assert.equal(withoutCsrf.status, 302)
     assert.deepEqual(await ownedTokens().count('* as total').firstOrFail(), before)
     const issued = await session.request(route, { post: true })
     assert.equal(issued.status, 201)
@@ -263,20 +266,26 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
       fetch(baseUrl + '/api/v1/search', {
         headers: { Authorization: 'Bearer ' + value },
       })
-    assert.equal((await catalog(token)).status, 200)
-    assert.equal((await catalog(uploadToken)).status, 401)
-    assert.equal((await upload(randomUUID(), token)).status, 401)
+    const allowed = await catalog(token)
+    assert.equal(allowed.status, 200)
+    const catalogWithUploadToken = await catalog(uploadToken)
+    assert.equal(catalogWithUploadToken.status, 401)
+    const uploadWithCatalogToken = await upload(randomUUID(), token)
+    assert.equal(uploadWithCatalogToken.status, 401)
     const row = await ownedTokens().orderBy('id', 'desc').firstOrFail()
     assert.deepEqual(JSON.parse(row.abilities), ['video:read'])
     const tokens = () => db.from('video_upload_tokens').where('id', row.id)
     await tokens().update({ expires_at: new Date(Date.now() - 60000) })
-    assert.equal((await catalog(token)).status, 401)
+    const expired = await catalog(token)
+    assert.equal(expired.status, 401)
     await tokens().update({ expires_at: row.expires_at })
     assert.equal(await User.uploadTokens.delete(owner, row.id), 0)
     assert.equal(await User.catalogTokens.delete(otherMember, row.id), 0)
-    assert.equal((await catalog(token)).status, 200)
+    const restored = await catalog(token)
+    assert.equal(restored.status, 200)
     await User.catalogTokens.delete(owner, row.id)
-    assert.equal((await catalog(token)).status, 401)
+    const revoked = await catalog(token)
+    assert.equal(revoked.status, 401)
   })
 
   test('keeps a minimal import private and replays within each account', async ({ assert }) => {
@@ -353,7 +362,8 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     assert.include([403, 404], denied.status)
     const anonymousMedia = await fetch(baseUrl + `/api/v1/videos/${video.id}/media`)
     assert.equal(anonymousMedia.status, 401)
-    assert.equal((await fetch(baseUrl + `/preview/${video.id}/media`)).status, 404)
+    const privatePreview = await fetch(baseUrl + `/preview/${video.id}/media`)
+    assert.equal(privatePreview.status, 404)
     const recent = await otherWeb.request(`/api/v1/search?videoIds=${video.id}`)
     assert.equal(recent.status, 200)
     assert.deepEqual(((await recent.json()) as { data: unknown[] }).data, [])
@@ -423,14 +433,16 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     assert.equal(outside.headers.get('content-range'), `bytes */${fixture.length}`)
 
     const member = new WebSession()
-    assert.equal((await member.login(otherMember.email)).headers.get('location'), '/gallery')
+    const memberLogin = await member.login(otherMember.email)
+    assert.equal(memberLogin.headers.get('location'), '/gallery')
     for (const path of [
       '/search',
       '/videos',
       `/videos/${videoId}/media`,
       `/videos/${videoId}/transcription`,
     ]) {
-      assert.equal((await fetch(baseUrl + '/api/v1' + path)).status, 401)
+      const unauthenticated = await fetch(baseUrl + '/api/v1' + path)
+      assert.equal(unauthenticated.status, 401)
     }
     const media = await member.request(`/api/v1/videos/${videoId}/media`)
     assert.equal(media.status, 200)

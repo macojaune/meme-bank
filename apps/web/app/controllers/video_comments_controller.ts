@@ -25,7 +25,8 @@ async function visibleVideo(ctx: HttpContext) {
 
 async function commentsOpen(video: Video) {
   if (!video.userId) return true
-  return (await UserSetting.findBy('userId', video.userId))?.allowComments !== false
+  const settings = await UserSetting.findBy('userId', video.userId)
+  return settings?.allowComments !== false
 }
 
 function present(comment: Comment, userId: string) {
