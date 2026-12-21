@@ -14,7 +14,7 @@ const validateContent = vine.compile(
       .trim()
       .minLength(1)
       .maxLength(2000)
-      .regex(/^[^\u0000]+$/u),
+      .regex(/^[^\0]+$/u),
   })
 )
 
