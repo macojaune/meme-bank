@@ -123,6 +123,19 @@ test.group('Video details — isolated HTTP and PostgreSQL', (group) => {
     ])
   })
 
+  test('only the member API exposes the video list', async ({ assert }) => {
+    const guest = new Session()
+    const memberList = await member.request('/videos')
+    const guestList = await guest.request('/videos')
+    const guestApi = await guest.request('/api/v1/videos')
+    const memberApi = await member.request('/api/v1/videos')
+
+    assert.equal(memberList.status, 404)
+    assert.equal(guestList.status, 404)
+    assert.equal(guestApi.status, 401)
+    assert.equal(memberApi.status, 200)
+  })
+
   test('notification inbox and read receipts belong to the recipient', async ({ assert }) => {
     const user = await User.create({ email: randomUUID() + '@example.invalid', password })
     const recipient = new Session()

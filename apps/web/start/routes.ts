@@ -446,7 +446,6 @@ router
 
     // Video upload routes
     router.post('/videos/upload', '#controllers/video_controller.upload').use(middleware.auth())
-    router.get('/videos', '#controllers/video_controller.index')
     router.get('/videos/:id', '#controllers/video_controller.show')
     router.post('/videos/:id/publish', '#controllers/video_controller.publish')
     router.get('/videos/:id/url', '#controllers/video_controller.getSignedUrl')
