@@ -16,8 +16,11 @@ import { videoDisk } from '#services/video_storage'
 import { processRemixJob } from '#jobs/remix_job'
 import { processThumbnailJob } from '#jobs/thumbnail_job'
 import { processTranscriptionJob } from '#jobs/transcription_job'
+import { processEmbeddingJob } from '#jobs/embedding_job'
 import queueConfig from '#config/queue'
 import aiConfig from '#services/ai/ai_config'
+import { getAIServiceFactory, resetAIServiceFactory } from '#services/ai/ai_factory'
+import env from '#start/env'
 import type { Crop } from '../../shared/remix_crop.js'
 
 type Session = {
@@ -500,6 +503,67 @@ export function registerMediaTests(context: () => Context) {
     assert.isFalse(transcript.isCurrent)
     await clip.refresh()
     assert.isFalse(clip.isPublished)
+  }).timeout(30_000)
+
+  test('publishes and finds web speech in SQL with or without embedding jobs', async ({
+    assert,
+  }) => {
+    const { owner, session } = context()
+    const web = session()
+    await web.login(owner.email)
+    const fixture = Uint8Array.from(await readFile(process.env.MEMEBANK_AGENT_VIDEO_TEST_FILE!))
+    const text = 'Des pommes rouges.'
+    const provider = getAIServiceFactory().getTranscriptionService()
+    provider.healthCheck = async () => ({ healthy: true })
+    provider.transcribe = async () => ({ text, language: 'fr' })
+    const original = env.get('EMBEDDINGS_ENABLED')
+    const embeddings = new Queue('embedding', { connection })
+    try {
+      for (const enabled of [false, true]) {
+        env.set('EMBEDDINGS_ENABLED', String(enabled))
+        const title = 'Recette ' + randomUUID()
+        const form = new FormData()
+        form.set('video', new Blob([fixture], { type: 'video/mp4' }), 'fixture.mp4')
+        form.set('title', title)
+        const uploaded = await web.request('/videos/upload', { upload: form })
+        assert.equal(uploaded.headers.get('location'), '/gallery')
+        const video = await Video.findByOrFail('title', title)
+        const transcript = await indexClip(video)
+        assert.equal(transcript.transcriptionText, text)
+        await video.refresh()
+        assert.isTrue(video.isPublished)
+        const search = await web.request('/api/v1/search?q=pommes&videoIds=' + video.id)
+        const { data } = (await search.json()) as { data: { id: string }[] }
+        assert.lengthOf(data, 1)
+        assert.equal(data[0].id, video.id)
+        const job = await embeddings.getJob('embedding-' + video.id)
+        if (!enabled) {
+          assert.isUndefined(job)
+          continue
+        }
+        if (!job) throw new Error('Missing embedding job')
+        assert.deepEqual(job.data, { videoId: video.id, transcription: text })
+
+        // Simulate a worker restart with the flag off while the job is still pending.
+        env.set('EMBEDDINGS_ENABLED', 'false')
+        const events = new QueueEvents('embedding', { connection })
+        const worker = new Worker('embedding', processEmbeddingJob, { connection })
+        try {
+          await events.waitUntilReady()
+          const result = await job.waitUntilFinished(events, 5000)
+          assert.deepEqual(result, { success: true, data: { skipped: true } })
+          const completed = await embeddings.getJob('embedding-' + video.id)
+          assert.equal(completed?.attemptsMade, 1)
+        } finally {
+          await Promise.all([worker.close(), events.close()])
+        }
+      }
+    } finally {
+      resetAIServiceFactory()
+      env.set('EMBEDDINGS_ENABLED', original)
+      if (original === undefined) delete process.env.EMBEDDINGS_ENABLED
+      await embeddings.close()
+    }
   }).timeout(30_000)
 
   if (process.env.MEMEBANK_SPEECH_FILE) {

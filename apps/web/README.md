@@ -20,7 +20,7 @@ Core product flows:
 - Object storage: MinIO / S3-compatible bucket
 - AI processing:
   - transcription via `whisper.cpp` by default
-  - embeddings via Ollama
+  - optional embeddings via Ollama (disabled by default)
 - Realtime: Adonis Transmit for points toasts
 
 ## Repository Map
@@ -50,7 +50,7 @@ Core product flows:
 
 1. The web form stores the original in `spaces`. CLI uploads and rendered remixes use the private `agentSpaces` disk.
 2. All three paths queue `videoProcessing` after the database commit. It measures the duration and generates a private JPEG independently of transcription and publication.
-3. The web form and remixes also queue `transcription`. Only the web form auto-publishes on nonempty speech and requests an embedding. CLI imports keep their optional supplied transcript.
+3. The web form and remixes also queue `transcription`. Only the web form auto-publishes on nonempty speech. It then requests an embedding if enabled. CLI imports keep their optional supplied transcript.
 4. A remix starts private with its own title, no inherited description, people or categories, and a link to its immediate source. The worker uses wholly contained segments aligned with the current source text, rebased to the clip. When the cut splits a segment or the alignment is missing, it runs local Whisper on the rendered audio. Silence yields an editable empty revision.
 5. Search reads the current revision, including manual corrections. Only the owner can publish a draft.
 
@@ -180,6 +180,7 @@ Validated directly by [`start/env.ts`](start/env.ts):
 - `DB_USER`
 - `DB_PASSWORD`
 - `DB_DATABASE`
+- `EMBEDDINGS_ENABLED` (optional, defaults to `false`). Only the exact string `true` enables [embedding jobs](#embedding).
 
 Additional variables are used by config and jobs even though they are not validated in `start/env.ts`:
 
@@ -281,9 +282,11 @@ Defined in [`app/jobs/transcription_job.ts`](app/jobs/transcription_job.ts).
 
 Defined in [`app/jobs/embedding_job.ts`](app/jobs/embedding_job.ts).
 
-- generates an embedding from transcription text
-- depends on Ollama health and model availability
-- does not currently persist the vector, even though the schema and model exist
+Set `EMBEDDINGS_ENABLED=true` on both the transcription and embedding workers and restart them
+to enable generation via Ollama. With the default `false` or any other value, transcription
+queues no embedding and the embedding worker completes pending jobs as skipped without contacting
+Ollama. Keep the worker running to drain existing jobs. Publication and SQL search work in either
+mode. Generated vectors are not persisted to the database.
 
 ### `videoProcessing`
 
@@ -337,7 +340,6 @@ Current search behavior is database-backed, not vector-backed:
 ## Known Gaps
 
 - `embedding` jobs do not yet persist vectors into `video_embeddings`.
-- `start/env.ts` validates only the core app/database/session variables; storage and AI variables are read directly from `process.env` or config defaults.
 - some route/controller pairs still redirect rather than returning complete API payloads, especially around direct video detail and signed URL flows.
 
 ## Useful Files
