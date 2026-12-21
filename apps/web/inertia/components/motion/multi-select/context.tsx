@@ -19,8 +19,8 @@ import {
   type OptionFilter,
   type RegisteredItem,
   useFilteredOptions,
-} from "~/components/motion/combobox/use-filtered-options";
-import { type DismissReason, useDismiss } from "~/lib/hooks/use-dismiss";
+} from "~/components/motion/combobox/use_filtered_options";
+import { type DismissReason, useDismiss } from "~/lib/hooks/use_dismiss";
 import { useMessages } from "~/lib/i18n";
 import { cn } from "~/lib/utils";
 import {

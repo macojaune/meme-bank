@@ -1,7 +1,7 @@
 'use client'
 
 import { type MutableRefObject, useCallback, useEffect, useMemo, useState } from 'react'
-import { useActiveOption } from './use-active-option'
+import { useActiveOption } from './use_active_option'
 
 /** An option as it registers with its list. */
 export type RegisteredItem = {

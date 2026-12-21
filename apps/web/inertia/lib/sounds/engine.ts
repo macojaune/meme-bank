@@ -1,4 +1,4 @@
-import { audioOutput, getAudioContext } from '~/lib/audio-context'
+import { audioOutput, getAudioContext } from '~/lib/audio_context'
 
 // Every beUI sound is a short recipe played with Web Audio the moment it is
 // asked for. Nothing is downloaded. Recipes are built the way a real tap
