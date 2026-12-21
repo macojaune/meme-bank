@@ -7,6 +7,10 @@ export const aiConfig = {
   // Provider to use (whispercpp, ollama, openai, etc.)
   provider: env.get('AI_PROVIDER', 'whispercpp') as 'whispercpp' | 'ollama' | 'openai',
 
+  get embeddingsEnabled() {
+    return env.get('EMBEDDINGS_ENABLED') === 'true'
+  },
+
   // Whisper.cpp configuration (local transcription)
   whispercpp: {
     modelPath: env.get('WHISPER_MODEL_PATH', '/models/ggml-base.bin'),
