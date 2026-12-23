@@ -12,8 +12,12 @@ Injecte le jeton d’import depuis ton gestionnaire de secrets dans
 `MEMEBANK_DEV_BASIC_AUTH` de ta configuration.
 Garde le jeton hors des commandes, fichiers de projet et journaux.
 
-L’opérateur MemeBank crée un jeton avec les droits d’import et de publication
-pour le compte autorisé.
+Avec un compte admin, ouvre « Statistiques et Raycast » dans le menu du compte
+(`/dashboard?tab=account`), puis « MemeBank CLI » et « Générer un jeton CLI ».
+Copie le jeton avant de fermer la page. Il autorise l’import et la publication
+au nom du compte connecté sur cette instance.
+
+Depuis le serveur, l’opérateur peut aussi créer un jeton pour le compte autorisé.
 
 ```sh
 node ace video:upload-token issue <user-id> --output /chemin/prive/token --publish

@@ -4,19 +4,26 @@ import Navigation from '../components/navigation'
 import CollectionNav from '../components/collection_nav'
 import VideoCard, { type Video } from '../components/video_card'
 import VideoModal from '../components/video_modal'
-import RaycastAccess from '../components/raycast_access'
+import TokenAccess from '../components/token_access'
 import PointsToast from '../components/points_toast'
 import { deleteVideo } from '../utils/delete_video'
 import { isCollectionTab } from '../../shared/video_collection'
 
 interface DashboardProps {
+  canIssueUploadToken: boolean
   auth: { user: { id: string } }
   stats: { videos: number; views: number; likes: number; points: number }
   videos: Video[]
   likedVideos: Video[]
 }
 
-export default function Dashboard({ auth, stats, videos, likedVideos }: DashboardProps) {
+export default function Dashboard({
+  auth,
+  stats,
+  videos,
+  likedVideos,
+  canIssueUploadToken,
+}: DashboardProps) {
   const { url } = usePage()
   const requested = new URLSearchParams(url.split('?')[1]).get('tab')
   const tab = isCollectionTab(requested) ? requested : 'videos'
@@ -93,8 +100,18 @@ export default function Dashboard({ auth, stats, videos, likedVideos }: Dashboar
             </dl>
             <section>
               <h2 className="text-2xl font-black uppercase tracking-tight">Raycast</h2>
-              <RaycastAccess />
+              <TokenAccess integration="raycast" />
             </section>
+            {canIssueUploadToken && (
+              <section>
+                <h2 className="text-2xl font-black uppercase tracking-tight">MemeBank CLI</h2>
+                <p className="mt-2 text-sm">
+                  Ce jeton autorise ton agent à importer et publier des vidéos en ton nom pendant
+                  30 jours.
+                </p>
+                <TokenAccess integration="cli" />
+              </section>
+            )}
             <Link href="/dashboard" className="inline-block font-bold underline">
               Retour à ma collection
             </Link>

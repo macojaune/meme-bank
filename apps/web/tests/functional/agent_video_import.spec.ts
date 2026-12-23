@@ -288,6 +288,35 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     assert.equal(revoked.status, 401)
   })
 
+  test('only an admin session with CSRF can issue its own CLI token', async ({ assert }) => {
+    const route = '/api/agent/token'
+    const member = new WebSession()
+    await member.request('/login', { inertia: true })
+    assert.equal((await member.request(route, { post: true })).status, 401)
+    await member.login(owner.email)
+    assert.equal((await member.request(route, { post: true })).status, 403)
+
+    const admin = await User.create({ email: 'cli-admin@example.invalid', password, isAdmin: true })
+    const session = new WebSession()
+    await session.login(admin.email)
+    const denied = await session.request(route, { post: true, skipCsrf: true })
+    assert.equal(denied.status, 302)
+    const issued = await session.request(route, { post: true })
+    assert.equal(issued.status, 201)
+    assert.equal(issued.headers.get('cache-control'), 'private, no-store')
+    const { token } = (await issued.json()) as { token: string }
+    const rows = await db
+      .from('video_upload_tokens')
+      .where({ type: 'video_upload_token', tokenable_id: admin.id })
+    assert.lengthOf(rows, 1)
+    assert.deepEqual(JSON.parse(rows[0].abilities), ['video:upload', 'video:publish'])
+    const categories = await fetch(baseUrl + '/api/agent/categories', {
+      headers: { Authorization: 'Bearer ' + token },
+    })
+    assert.equal(categories.status, 200)
+    await User.uploadTokens.delete(admin, rows[0].id)
+  })
+
   test('keeps a minimal import private and replays within each account', async ({ assert }) => {
     const key = randomUUID()
     const attempts = await Promise.all([upload(key, uploadToken), upload(key, uploadToken)])

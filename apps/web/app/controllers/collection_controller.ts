@@ -48,6 +48,7 @@ export default class CollectionController {
     ])
 
     return inertia.render('dashboard', {
+      canIssueUploadToken: user.isAdmin === true,
       stats: {
         videos: owned.length,
         views: owned.reduce((sum, video) => sum + Number(video.viewCount), 0),
