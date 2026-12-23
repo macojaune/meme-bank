@@ -12,6 +12,7 @@ import {
 } from '@adonisjs/lucid/orm'
 import { DbAccessTokensProvider } from '@adonisjs/auth/access_tokens'
 import { withAuthFinder } from '@adonisjs/auth/mixins/lucid'
+import { DbRememberMeTokensProvider } from '@adonisjs/auth/session'
 import { v4 as uuidv4 } from 'uuid'
 
 import Video from './video.js'
@@ -33,6 +34,8 @@ const AuthFinder = withAuthFinder(() => hash.use('scrypt'), {
 })
 
 export default class User extends compose(BaseModel, AuthFinder) {
+  static rememberMeTokens = DbRememberMeTokensProvider.forModel(User)
+
   static catalogTokens = DbAccessTokensProvider.forModel(User, {
     table: 'video_upload_tokens',
     type: 'video_catalog_token',

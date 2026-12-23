@@ -9,7 +9,7 @@ export default function Login() {
   const { data, setData, post, processing, errors } = useForm({
     email: '',
     password: '',
-    remember: false,
+    remember: false as boolean,
   })
 
   useEffect(() => {
@@ -105,11 +105,13 @@ export default function Login() {
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
+                name="remember"
+                value="true"
                 checked={data.remember}
-                onChange={(e) => setData('remember', e.target.checked as false)}
+                onChange={(e) => setData('remember', e.target.checked)}
                 className="w-5 h-5 border-4 border-black bg-white appearance-none checked:bg-black cursor-pointer"
               />
-              <span className="text-sm font-bold uppercase">Se souvenir de moi</span>
+              <span className="text-sm font-bold uppercase">Se souvenir de moi pendant 30 jours</span>
             </label>
 
             <Link href="/forgot-password" className="text-sm font-bold uppercase hover:underline">

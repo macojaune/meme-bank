@@ -78,6 +78,7 @@ export async function consumePasswordReset(token: string, password: string) {
     user.resetToken = null
     user.resetTokenExpiresAt = null
     await user.save()
+    await trx.from('remember_me_tokens').where('tokenable_id', user.id).delete()
     return true
   })
 }

@@ -24,6 +24,7 @@ export const loginValidator = vine.compile(
   vine.object({
     email: vine.string().email().maxLength(255),
     password: vine.string(),
+    remember: vine.boolean().optional(),
   })
 )
 
@@ -130,12 +131,12 @@ export default class AuthController {
    */
   async login({ request, response, auth, session }: HttpContext) {
     try {
-      const { email, password } = await loginValidator.validate(request.body())
+      const { email, password, remember } = await loginValidator.validate(request.body())
 
       try {
         const user = await User.verifyCredentials(email, password)
         const sharedVideo = session.pull('sharedVideo')
-        await auth.use('web').login(user)
+        await auth.use('web').login(user, remember ?? false)
         return response.redirect(sharedVideo ? '/m/' + sharedVideo : '/gallery')
       } catch (error) {
         return response.redirect('/login?error=invalid')

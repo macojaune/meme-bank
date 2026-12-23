@@ -60,6 +60,7 @@ export default class AccountSettingsController {
       await user
         .merge({ password: fields.password, resetToken: null, resetTokenExpiresAt: null })
         .save()
+      await trx.from('remember_me_tokens').where('tokenable_id', user.id).delete()
       return true
     })
     return updated
