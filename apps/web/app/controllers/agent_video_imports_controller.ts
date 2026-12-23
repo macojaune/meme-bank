@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { validateMetadata } from 'memebank-upload/metadata.mjs'
 import Category from '#models/category'
+import User from '#models/user'
 import { canCreateVideoCategory, VideoMetadataError } from '#services/video_classification'
 import logger from '@adonisjs/core/services/logger'
 import { ImportConflict, importVideo, validatedVideo } from '#services/video_upload'
@@ -39,6 +40,16 @@ async function authenticateUploader({ request, response }: HttpContext) {
 }
 
 export default class AgentVideoImportsController {
+  async issueToken({ auth, response }: HttpContext) {
+    const user = auth.user
+    if (user?.isAdmin !== true) return response.forbidden({ error: 'admin_required' })
+
+    const token = await User.uploadTokens.create(user, [UPLOAD_ABILITY, PUBLISH_ABILITY], {
+      name: 'MemeBank CLI',
+    })
+    return response.created({ token: token.value!.release() })
+  }
+
   async categories(ctx: HttpContext) {
     ctx.response.header('Cache-Control', 'private, no-store')
     const credentials = await authenticateUploader(ctx)

@@ -165,6 +165,9 @@ router.group(() => {
 
 router.get('/api/agent/categories', '#controllers/agent_video_imports_controller.categories')
 router.post('/api/agent/video-import', '#controllers/agent_video_imports_controller.store')
+router
+  .post('/api/agent/token', '#controllers/agent_video_imports_controller.issueToken')
+  .use(middleware.apiAuth())
 
 // Old seed URLs can still be present in client caches and shared links.
 router.get('/seed/*', ({ response }) => response.notFound())
