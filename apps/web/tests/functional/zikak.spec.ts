@@ -231,7 +231,42 @@ test.group('ZIKAK — PostgreSQL', (group) => {
       assert.equal(row.amount, -journal.find((e) => e.reference === row.reverses).amount)
       assert.equal(row.user_id, author.id)
     }
-    assert.equal((await backfill(true)).entries, 0)
+    // The fixture registered the content but never awarded account activation.
+    const remaining = await backfill(true)
+    assert.deepEqual(remaining.byReason, { account_activated: 1 })
+    const replay = await backfill(true)
+    assert.equal(replay.entries, 0)
+  })
+
+  test('reverses an older rate without changing the historical entry or its receipt', async ({
+    assert,
+  }) => {
+    const author = await member()
+    const admin = await member(true)
+    const source = await video(author, 'historical')
+    const reference = randomUUID()
+    await db.table('zikak_publications').insert({
+      fingerprint: 'historical',
+      original: 'historical',
+      video_id: source.id,
+    })
+    await db.table('zikak_ledger').insert({
+      reference,
+      contribution: 'meme:historical',
+      user_id: author.id,
+      amount: 9,
+      reason: 'meme_published',
+      occurred_at: new Date(0),
+      status: 'sent',
+      receipt: { batch_id: reference, applied: true },
+    })
+    const original = () => db.from('zikak_ledger').where({ reference }).firstOrFail()
+    const snapshot = await original()
+    await db.transaction((trx) => reverseModeratedGain(trx, admin, 'meme', source.id))
+    assert.deepEqual(await original(), snapshot)
+    const removal = await db.from('zikak_ledger').where({ reverses: reference }).firstOrFail()
+    assert.equal(removal.amount, -9)
+    assert.equal(await totalZikak(author.id), 0)
   })
 
   test('a debit waits for the grant receipt and retries after a balance refusal without blocking grants', async ({
@@ -250,11 +285,11 @@ test.group('ZIKAK — PostgreSQL', (group) => {
       let payload = ''
       for await (const chunk of req) payload += chunk
       const body = JSON.parse(payload)
-      const application_id = 'memebank-local'
+      const applicationId = 'memebank-local'
       if (req.url?.endsWith('/subjects/resolve')) {
         return res.end(
           JSON.stringify({
-            application_id,
+            application_id: applicationId,
             subject_id: body.subject_id,
             status: linked ? 'linked' : 'pending',
             can_sync_points: linked,
@@ -268,7 +303,7 @@ test.group('ZIKAK — PostgreSQL', (group) => {
       }
       res.end(
         JSON.stringify({
-          application_id,
+          application_id: applicationId,
           batch_id: body.batch_id,
           entries_count: 1,
           applied: true,
@@ -295,7 +330,8 @@ test.group('ZIKAK — PostgreSQL', (group) => {
     const debit = () => db.from('zikak_ledger').whereNotNull('reverses').firstOrFail()
     await Promise.all([syncPass(config), syncPass(config)])
     assert.lengthOf(calls, 0)
-    assert.equal((await debit()).attempts, 0)
+    const waiting = await debit()
+    assert.equal(waiting.attempts, 0)
     linked = true
     await db
       .from('zikak_ledger')
@@ -306,7 +342,8 @@ test.group('ZIKAK — PostgreSQL', (group) => {
       calls.map((e) => e.amount),
       [5, -5]
     )
-    assert.equal((await debit()).error_code, 'balance_unavailable')
+    const refused = await debit()
+    assert.equal(refused.error_code, 'balance_unavailable')
     await db.transaction((trx) => recordPublication(trx, after))
     await syncPass(config)
     assert.deepEqual(
