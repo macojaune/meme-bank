@@ -1,4 +1,10 @@
-import { publicHome, siteName, siteDescription } from '../../shared/public_site'
+import {
+  publicHome,
+  shareImageUrl,
+  shareTitle,
+  siteName,
+  siteDescription,
+} from '../../shared/public_site'
 import { Head, Link } from '@inertiajs/react'
 import { FormEvent, useRef, useState } from 'react'
 import GalleryPreview, { type PreviewVideo } from '../components/gallery_preview'
@@ -85,12 +91,19 @@ export default function Home({
         <meta property="og:type" content="website" />
         <meta property="og:locale" content="fr_FR" />
         <meta property="og:site_name" content={siteName} />
-        <meta property="og:title" content="MemeBank · Les mèmes des Antilles-Guyane" />
+        <meta property="og:title" content={shareTitle} />
         <meta property="og:description" content={siteDescription} />
         <meta property="og:url" content={publicHome} />
-        <meta property="og:image" content={publicHome + 'memebank-icon.png'} />
-        <meta property="og:image:alt" content={siteName} />
-        <meta name="twitter:card" content="summary" />
+        <meta property="og:image" content={shareImageUrl} />
+        <meta property="og:image:type" content="image/png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content={shareTitle} />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={shareTitle} />
+        <meta name="twitter:description" content={siteDescription} />
+        <meta name="twitter:image" content={shareImageUrl} />
+        <meta name="twitter:image:alt" content={shareTitle} />
         <script type="application/ld+json">{JSON.stringify({
           '@context': 'https://schema.org',
           '@type': 'WebSite',

@@ -7,7 +7,7 @@
 |
 */
 
-import { publicHome, publicHost } from '../shared/public_site.js'
+import { publicHome, publicHost, shareImagePath } from '../shared/public_site.js'
 import { middleware } from '#start/kernel'
 import { canViewVideo } from '#services/video_access'
 import { homePreview } from '#services/home_preview'
@@ -24,7 +24,7 @@ router.get('/health', async ({ response }) => response.ok({ status: 'ok' }))
 router.get('/robots.txt', ({ request, response }) => {
   response.type('text/plain')
   if (request.hostname() !== publicHost) return 'User-agent: *\nDisallow: /\n'
-  return `User-agent: *\nAllow: /$\nAllow: /assets/\nAllow: /sitemap.xml\nAllow: /memebank-icon.png\nDisallow: /\nSitemap: ${publicHome}sitemap.xml\n`
+  return `User-agent: *\nAllow: /$\nAllow: /assets/\nAllow: /sitemap.xml\nAllow: /memebank-icon.png\nAllow: ${shareImagePath}\nDisallow: /\nSitemap: ${publicHome}sitemap.xml\n`
 })
 router.get('/sitemap.xml', ({ response }) => {
   response.type('application/xml')

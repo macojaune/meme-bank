@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <title>MemeBank · Les mèmes vidéo des Antilles-Guyane</title>
+  <rect width="1200" height="630" fill="#fff8e7"/>
+  <g fill="#000" font-family="Inter, sans-serif" font-weight="900" font-size="185" letter-spacing="-8">
+    <text x="66" y="228">MEME</text>
+    <text x="66" y="384" font-size="194">BANK</text>
+  </g>
+  <g transform="rotate(-2 315 480)">
+    <path d="M75 433H608V528H75Z" stroke="#000" stroke-width="7" transform="translate(9 9)"/>
+    <path d="M75 433H608V528H75Z" stroke="#000" stroke-width="7" fill="#ffd600"/>
+    <text x="100" y="495" font-family="Inter, sans-serif" font-weight="900" font-size="43" letter-spacing="-1">ANTILLES-GUYANE</text>
+    <path d="M534 457V504L574 480Z"/>
+  </g>
+  <g fill="none" stroke="#000" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="translate(664 181) rotate(8 210 156)">
+      <path d="M45 287L34 339H92L129 287M304 287L338 339H396L388 287Z" fill="#000"/>
+      <path d="M80 -67L186 8L286 -111"/>
+      <circle cx="80" cy="-67" r="13" fill="#f472b6"/>
+      <circle cx="286" cy="-111" r="13" fill="#f472b6"/>
+      <path d="M139 12C139 -51 232 -51 232 12Z" fill="#ffd600"/>
+      <rect x="18" y="12" width="426" height="302" rx="38" fill="#000"/>
+      <rect width="426" height="302" rx="38" fill="#22d3ee"/>
+      <path d="M64 37Q160 20 268 37Q295 41 301 72Q313 152 301 229Q296 258 268 264Q164 281 64 264Q37 260 32 229Q20 153 32 72Q37 42 64 37Z" fill="#ffd600"/>
+      <g stroke-width="8">
+        <circle cx="364" cy="73" r="32" fill="#fff8e7"/>
+        <circle cx="364" cy="151" r="32" fill="#fff8e7"/>
+        <path d="M354 88L374 58M347 146L381 156" stroke-width="12"/>
+        <path d="M340 214H389M340 237H389M340 260H389"/>
+      </g>
+      <!-- Laughing face in the screen -->
+      <path d="M84 83L129 110L84 133M248 83L203 110L248 133" stroke-width="15"/>
+      <path d="M83 171Q170 198 249 151C246 247 113 284 83 171Z" fill="#000"/>
+      <path d="M128 225C134 201 152 193 173 206C184 188 208 186 219 202Q179 251 128 225Z" stroke="none" fill="#f472b6"/>
+      <path d="M60 138L47 157Q42 170 56 172Q70 172 67 157ZM272 134L290 147Q300 158 288 165Q275 170 272 155Z" fill="#fff" stroke-width="5"/>
+    </g>
+    <!-- Comic accents -->
+    <path d="M681 54Q687 99 724 104Q688 108 681 152Q673 108 638 104Q674 99 681 54Z" fill="#f472b6" stroke-width="7"/>
+    <path d="M1074 162L1091 123M1097 180L1134 157M1115 205L1153 200"/>
+    <path transform="translate(40 25)" d="M664 493Q668 526 696 530Q669 534 664 568Q659 535 633 530Q659 526 664 493Z" fill="#ffd600" stroke-width="7"/>
+  </g>
+</svg>
