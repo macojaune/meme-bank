@@ -94,6 +94,7 @@ Launch funnel events:
 
 - `beta_cta_click`, `preview_click`: include `location` (`header` or `hero`)
 - `questionnaire_click`: direct link to Tally, not questionnaire completion
+- `macomisyon_click`: Maco’misyon link in the public footer
 - `waitlist_submit`, `waitlist_success`, `waitlist_error`: signup attempt and API outcome
 - `preview_search`: once per mounted preview, without the search text
 - `preview_filter`: selected `region`, with `all` for no territory filter

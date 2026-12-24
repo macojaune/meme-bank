@@ -279,7 +279,18 @@ export default function Home({
             <p className="text-3xl font-black uppercase tracking-[-0.04em]">MemeBank</p>
             <div className="text-sm font-semibold text-neutral-300 sm:text-right">
               <p>Une archive culturelle en construction depuis la Guadeloupe.</p>
-              <p className="mt-1">© 2026 MemeBank</p>
+              <p className="mt-1">
+                © 2026 MemeBank ·{' '}
+                <a
+                  href="https://macojaune.com/macomisyon"
+                  data-umami-event="macomisyon_click"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-4 hover:text-[#22d3ee]"
+                >
+                  Maco’misyon
+                </a>
+              </p>
             </div>
           </div>
         </footer>
