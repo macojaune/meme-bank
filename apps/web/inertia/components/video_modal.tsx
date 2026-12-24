@@ -23,6 +23,7 @@ import type { VideoVersion } from '../../shared/video_version'
 import VideoPlayer from './video_player'
 import VideoVersions, { VideoCredits } from './video_versions'
 import './video_modal.css'
+import { trackEvent } from '../utils/analytics'
 
 type Person = VideoDetails['persons'][number]
 
@@ -108,6 +109,10 @@ export default function VideoModal({
   // Linked versions can be outside a grouped or filtered result set.
   const currentIndex = current ? videoIds.indexOf(current.id) : -1
   const index = currentIndex < 0 && video ? videoIds.indexOf(video.id) : currentIndex
+
+  useEffect(() => {
+    if (current?.id) void trackEvent('meme_opened')
+  }, [current?.id])
 
   useEffect(() => {
     const screen = window.matchMedia(
@@ -407,6 +412,7 @@ function VideoViewer({
     const url = new URL('/m/' + video.id, window.location.origin).href
     try {
       await navigator.clipboard.writeText(url)
+      void trackEvent('meme_shared')
       setManualLink('')
       setShareStatus('Lien copié.')
     } catch {
@@ -687,6 +693,7 @@ function VideoViewer({
                         className="w-full border-2 border-black p-2"
                         readOnly
                         value={manualLink}
+                        onCopy={() => void trackEvent('meme_shared')}
                         onFocus={(event) => event.target.select()}
                       />
                     )}

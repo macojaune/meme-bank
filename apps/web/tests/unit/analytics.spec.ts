@@ -1,4 +1,8 @@
 import { test } from '@japa/runner'
+import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
+import env from '#start/env'
+import { trackMemeDownloaded, trackZikakEarned } from '#services/umami'
 import { trackEvent } from '../../inertia/utils/analytics.js'
 
 function mockWindow(value: object) {
@@ -39,6 +43,85 @@ test.group('Analytics', (group) => {
       ['waitlist_error', undefined],
       ['preview_search', undefined],
     ])
+  })
+
+  test('keeps the home visit and removes private titles, identifiers and query text', async ({
+    assert,
+  }) => {
+    const layout = await readFile(
+      new URL('../../resources/views/inertia_layout.edge', import.meta.url),
+      'utf8'
+    )
+    assert.include(layout, 'data-exclude-search="true"')
+    assert.include(layout, 'data-before-send="memebankAnalytics"')
+    const script = layout.match(/<script>([\s\S]*?)<\/script>/)![1]
+    const browser: { memebankAnalytics?: (type: string, data: object) => object } = {}
+    runInNewContext(script, { window: browser })
+    const sanitize = browser.memebankAnalytics!
+    assert.deepEqual(sanitize('event', { url: '/', title: 'Home' }), { url: '/', title: 'Home' })
+    assert.deepEqual(
+      sanitize('event', {
+        url: '/members/member-id/followers?q=private#token',
+        title: 'Private name',
+        referrer: '/playlists/playlist-id?search=private',
+        name: 'search_started',
+      }),
+      {
+        url: '/members/:id/followers',
+        title: 'MemeBank',
+        referrer: '/playlists/:id',
+        name: 'search_started',
+      }
+    )
+  })
+
+  test('sends only anonymous named server events from known deployments', ({ assert }) => {
+    const original = globalThis.fetch
+    const origin = env.get('PASSWORD_RESET_ORIGIN')
+    const mode = env.get('NODE_ENV')
+    const calls: unknown[] = []
+    try {
+      globalThis.fetch = async (url, init) => {
+        calls.push([String(url), JSON.parse(String(init?.body))])
+        throw new Error('Simulated analytics outage')
+      }
+      env.set('NODE_ENV', 'production')
+      env.set('PASSWORD_RESET_ORIGIN', 'https://other.invalid')
+      trackMemeDownloaded()
+      env.set('PASSWORD_RESET_ORIGIN', 'https://dev-memebank.marvinl.com')
+      trackZikakEarned(0, 'comment_text')
+      trackZikakEarned(2, 'arbitrary text')
+      trackZikakEarned(2, 'comment_text')
+      trackMemeDownloaded()
+      const base = {
+        website: '843431ff-54a3-4b20-bcd6-00d495adc690',
+        hostname: 'dev-memebank.marvinl.com',
+        language: 'fr-FR',
+      }
+      const endpoint = 'https://analytics.macojaune.com/api/send'
+      assert.deepEqual(calls, [
+        [
+          endpoint,
+          {
+            type: 'event',
+            payload: {
+              ...base,
+              url: '/dashboard',
+              name: 'zikak_earned',
+              data: { amount: 2, reason: 'comment_text' },
+            },
+          },
+        ],
+        [
+          endpoint,
+          { type: 'event', payload: { ...base, url: '/gallery', name: 'meme_downloaded' } },
+        ],
+      ])
+    } finally {
+      env.set('NODE_ENV', mode)
+      env.set('PASSWORD_RESET_ORIGIN', origin)
+      globalThis.fetch = original
+    }
   })
 
   test('tracks only the selected territory or video ID for preview engagement', async ({

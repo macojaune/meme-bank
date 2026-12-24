@@ -11,6 +11,7 @@ import { originalCrop } from './remix/crop_geometry'
 import { validCrop, type Crop } from '../../shared/remix_crop'
 import { clamp, nextBoundary } from '../../shared/remix_timeline'
 import { useRemixPlayer } from './remix/use_remix_player'
+import { trackEvent } from '../utils/analytics'
 
 const buttonClass =
   'h-auto rounded-none border-2 border-black bg-white px-3 py-2 font-black text-black hover:bg-yellow-300'
@@ -134,6 +135,10 @@ export default function VideoRemixEditor({
   const canSave = coverOnly
     ? !!media && coverMs !== undefined && !invalidTime && !mediaError
     : canPreview && (editOriginal || !!title.trim())
+
+  useEffect(() => {
+    if (!editOriginal && job?.status === 'ready' && job.videoId) void trackEvent('meme_added')
+  }, [editOriginal, job?.status, job?.videoId])
 
   useEffect(() => {
     onBusyChange?.(submitting || (!pollError && (activeJob || replacing)))

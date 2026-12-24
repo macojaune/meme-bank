@@ -100,6 +100,19 @@ Launch funnel events:
 - `preview_filters_reset`: reset the preview filters
 - `preview_video_play`: first play per video per mounted preview, with `video_id`
 
+Member and contribution events:
+
+- `waitlist_success` is the beta signup. `account_activated` follows a successful invitation redemption.
+- `search_started`, `search_no_results` cover submitted text searches in Explorer and searches settled for 500 ms in the public preview. Pagination, retries and sorting are excluded.
+- `meme_opened` counts viewer openings, including navigation between videos, and first plays in the preview. `meme_shared` counts copied links.
+- `meme_added` counts a received upload or a newly rendered remix, including drafts. `meme_commented` counts successful comment creation only.
+- `meme_downloaded` follows a completed HTTP download. `zikak_earned` reports the local grant with only its amount and reason, independently of remote delivery. Historical grants are excluded.
+
+The last two events are server-side, anonymous and best-effort. The web and worker
+use `PASSWORD_RESET_ORIGIN` to identify the deployed host. They send named events
+only, never visits or browser identifiers. Private page titles and member and
+playlist IDs are removed from the browser tracker's payload.
+
 No form email, search text, or raw error message is sent in custom events. URL query
 strings and fragments are excluded from tracking. Missing or blocked analytics never
 interrupts the app. The script is also enabled locally, so localhost checks can appear

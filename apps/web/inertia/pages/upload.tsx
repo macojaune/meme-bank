@@ -2,6 +2,7 @@ import { Head, router } from '@inertiajs/react'
 import { useState } from 'react'
 import VideoUploadForm, { type UploadData } from '../components/video_upload_form.js'
 import Navigation from '../components/navigation'
+import { trackEvent } from '../utils/analytics'
 
 export default function Upload() {
   const [isProcessing, setIsProcessing] = useState(false)
@@ -15,6 +16,9 @@ export default function Upload() {
     // Use Inertia's router.post instead of fetch to avoid 302 issues
     router.post('/videos/upload', upload, {
       onProgress: (event) => setProgress(event?.percentage ?? null),
+      onSuccess: ({ props }) => {
+        if (props.uploadedVideoId) void trackEvent('meme_added')
+      },
       onError: (errors) => {
         console.error('Upload error:', errors)
         alert('Impossible d’envoyer la vidéo')

@@ -9,6 +9,7 @@ import VideoModal from '../components/video_modal'
 import PointsToast from '../components/points_toast'
 import { readFilters, searchParams, type Filters } from '../utils/gallery'
 import { deleteVideo } from '../utils/delete_video'
+import { trackEvent } from '../utils/analytics'
 
 interface GalleryProps {
   uploadedVideoId?: string | null
@@ -24,6 +25,7 @@ function useCatalog(initial: Filters) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [attempt, setAttempt] = useState(0)
   const more = useRef<HTMLButtonElement>(null)
+  const pendingSearch = useRef<Filters | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -36,6 +38,10 @@ function useCatalog(initial: Filters) {
       const result = await response.json()
       if (!Array.isArray(result.data) || !result.meta) throw new Error()
       if (controller.signal.aborted) return
+      if (page === 1 && pendingSearch.current === filters) {
+        pendingSearch.current = null
+        if (result.data.length === 0) void trackEvent('search_no_results')
+      }
       setList((current) => (page === 1 ? result.data : [...current, ...result.data]))
       setHasMore(page < result.meta.lastPage)
       setStatus('ready')
@@ -60,7 +66,12 @@ function useCatalog(initial: Filters) {
     return () => observer.disconnect()
   }, [hasMore, page, status])
 
-  function search(next: Filters) {
+  function search(next: Filters, submitted = true) {
+    // Sorting, paging or retrying the same request is not a new text search.
+    pendingSearch.current = next.query.trim() && (submitted || next.query !== filters.query)
+      ? next
+      : null
+    if (pendingSearch.current) void trackEvent('search_started')
     setList([])
     setStatus('loading')
     setPage(1)

@@ -8,9 +8,8 @@ import { homePreview } from '#services/home_preview'
 import { videoAssetBytes, openVideoAsset, videoDisk } from '#services/video_storage'
 import { canManageVideo, canViewVideo } from '#services/video_access'
 import logger from '@adonisjs/core/services/logger'
-import emitter from '@adonisjs/core/services/emitter'
+import { trackMemeDownloaded } from '#services/umami'
 import { validatedVideo, persistWebUpload, dispatchWebVideoUpload } from '#services/video_upload'
-import VideoDownloaded from '#events/video_downloaded'
 import { collectionPaths, isCollectionTab } from '../../shared/video_collection.js'
 
 export default class VideoUploadController {
@@ -271,7 +270,7 @@ export default class VideoUploadController {
   /**
    * Download a video and track it
    */
-  async download({ params, response, auth }: HttpContext) {
+  async download({ params, request, response, auth }: HttpContext) {
     try {
       const video = await Video.findOrFail(params.id)
 
@@ -288,9 +287,6 @@ export default class VideoUploadController {
         videoId: video.id,
       })
 
-      // Emit event for points
-      await emitter.emit(VideoDownloaded, new VideoDownloaded(video, auth.user!))
-
       // Stream the video
       logger.info(`[Download] Retrieving file from storage: ${video.filePath}`)
       response.header('Cache-Control', 'private, no-store')
@@ -303,6 +299,11 @@ export default class VideoUploadController {
         `attachment; filename="${video.skipAutoTranscription ? 'video' : video.title}.mp4"`
       )
 
+      if (request.method() === 'GET') {
+        response.onFinish((error, res) => {
+          if (!error && res.statusCode === 200 && res.writableFinished) trackMemeDownloaded()
+        })
+      }
       return response.send(videoBuffer)
     } catch (error) {
       logger.error('[Download] Error:', error)

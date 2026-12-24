@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '~/components/motion/button/base'
+import { trackEvent } from '../utils/analytics'
 
 type VideoComment = { id: string; content: string; author: string; isMine: boolean }
 type CommentPage = { comments: VideoComment[]; page: number; lastPage: number; canPost: boolean }
@@ -61,6 +62,7 @@ export default function VideoComments({ videoId }: { videoId: string }) {
       })
       if (!res.ok) throw new Error()
       if (method === 'POST') {
+        void trackEvent('meme_commented')
         setDraft('')
         setPage(1)
       }

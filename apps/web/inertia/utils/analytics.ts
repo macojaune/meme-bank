@@ -6,6 +6,13 @@ type AnalyticsEvent =
   | 'preview_filter'
   | 'preview_filters_reset'
   | 'preview_video_play'
+  | 'account_activated'
+  | 'search_started'
+  | 'search_no_results'
+  | 'meme_opened'
+  | 'meme_shared'
+  | 'meme_added'
+  | 'meme_commented'
 
 interface AnalyticsData {
   region?: string
