@@ -21,7 +21,7 @@ Core product flows:
 - AI processing:
   - transcription via `whisper.cpp` by default
   - optional embeddings via Ollama (disabled by default)
-- Realtime: Adonis Transmit for points toasts
+- ZIKAK: PostgreSQL ledger and asynchronous delivery
 
 ## Repository Map
 
@@ -30,7 +30,7 @@ Core product flows:
 - `app/jobs`: background workers for transcription, embeddings, thumbnails, dead-letter logging
 - `app/services/queue_service.ts`: BullMQ queue and worker wiring
 - `app/services/ai`: AI provider selection and implementations
-- `start/events.ts`: points and notification event wiring
+- `app/services/zikak/`: ZIKAK rules, ledger, outbox and HTTP client
 - `commands`: custom operator commands for workers, thumbnails, and MinIO policy setup
 - `database/migrations`: schema, `uuid-ossp`, and `pgvector` setup
 
@@ -54,23 +54,15 @@ Core product flows:
 4. A remix starts private with its own title, no inherited description, people or categories, and a link to its immediate source. The worker uses wholly contained segments aligned with the current source text, rebased to the clip. When the cut splits a segment or the alignment is missing, it runs local Whisper on the rendered audio. Silence yields an editable empty revision.
 5. Search reads the current revision, including manual corrections. Only the owner can publish a draft.
 
-### Points system
+### ZIKAK
 
-Event listeners in [`start/events.ts`](start/events.ts) drive the points ledger:
-
-- upload: 20 points
-- first upload bonus: 10 points
-- download: 5 points
-- transcription correction: 10 points
-- view milestones: 100/500/1000/10000 views grant escalating rewards
-
-Points-earned events are broadcast over Transmit for per-user toast notifications.
+See [ZIKAK](../../ZIKAK.md) for the reward scale, backfill, delivery and recovery.
 
 ## CLI video import
 
 See [llm.txt](../../llm.txt) for client installation, upload tokens and examples. The
 web form keeps its existing automatic transcription workflow. CLI imports use
-the same file validation and upload event, with an optional imported transcript
+the same file validation, with an optional imported transcript
 and publication on explicit request. The CLI sends the original bytes, and
 its uploads are available without background processing.
 

@@ -74,6 +74,8 @@ export async function consumePasswordReset(token: string, password: string) {
       .first()
     if (!user?.resetTokenExpiresAt || user.resetTokenExpiresAt <= DateTime.now()) return false
 
+    // The single-use secret was sent directly to this address by the server.
+    user.verifiedEmailHash = hashToken(user.email.trim().toLowerCase())
     user.password = password
     user.resetToken = null
     user.resetTokenExpiresAt = null

@@ -1,7 +1,6 @@
 import { HttpContext } from '@adonisjs/core/http'
 import { DateTime } from 'luxon'
 import logger from '@adonisjs/core/services/logger'
-import emitter from '@adonisjs/core/services/emitter'
 import db from '@adonisjs/lucid/services/db'
 import { notifyMember } from '#services/member_notification'
 import { recordCorrectionForDigest } from '#services/correction_digest'
@@ -9,7 +8,6 @@ import { canViewVideo, mediaVersion } from '#services/video_access'
 import Video from '#models/video'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
 import { excerptTranscript } from '#services/remix_transcription'
-import TranscriptionCorrected from '#events/transcription_corrected'
 
 function isEmpty(transcription: VideoTranscription) {
   return (
@@ -32,7 +30,6 @@ function present(transcription: VideoTranscription) {
     status: transcription.status,
     confidence: transcription.confidence ?? null,
     revisionNumber: transcription.revisionNumber,
-    pointsAwarded: transcription.pointsAwarded,
     correctedByUserId: transcription.correctedByUserId,
     createdAt: transcription.createdAt,
   }
@@ -163,7 +160,7 @@ export default class TranscriptionsController {
             language: current.language,
             correctedByUserId: actor.id,
             isCurrent: true,
-            pointsAwarded: 10,
+            pointsAwarded: 0,
             correctionReason: reason || null,
             generatedAt: current.generatedAt,
             correctedAt: DateTime.now(),
@@ -181,16 +178,10 @@ export default class TranscriptionsController {
           actorId: actor.id,
           revisionId: revision.id,
         })
-        return { changed: true, revision } as const
+        return { changed: true } as const
       })
       if ('missing' in result)
         return response.notFound({ error: 'No visible transcription to correct' })
-      if (result.changed) {
-        await emitter.emit(
-          TranscriptionCorrected,
-          new TranscriptionCorrected(result.revision, actor)
-        )
-      }
 
       // Redirect back for Inertia (stay in modal, page will reload via router.reload())
       return response.redirect().back()
@@ -224,7 +215,6 @@ export default class TranscriptionsController {
           text: t.transcriptionText,
           status: t.status,
           revisionNumber: t.revisionNumber,
-          pointsAwarded: t.pointsAwarded,
           correctedByUserId: t.correctedByUserId,
           createdAt: t.createdAt,
         })),

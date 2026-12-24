@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { totalZikak } from '#services/zikak/totals'
 import Video from '#models/video'
 import { remixColumn } from '#services/video_search'
 import { videoAssetUrl } from '#utils/url_helper'
@@ -32,7 +33,8 @@ export default class CollectionController {
   async index({ auth, inertia, response }: HttpContext) {
     response.header('Cache-Control', 'private, no-store')
     const user = auth.user!
-    const [owned, favorites] = await Promise.all([
+    const [zikak, owned, favorites] = await Promise.all([
+      totalZikak(user.id),
       Video.query()
         .select('videos.*', remixColumn())
         .where('user_id', user.id)
@@ -53,7 +55,7 @@ export default class CollectionController {
         videos: owned.length,
         views: owned.reduce((sum, video) => sum + Number(video.viewCount), 0),
         likes: owned.reduce((sum, video) => sum + Number(video.likeCount), 0),
-        points: user.totalPoints || 0,
+        zikak,
       },
       videos: owned.map((video) => ({
         ...card(video),

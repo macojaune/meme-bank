@@ -1,5 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import vine from '@vinejs/vine'
+import { recordComment } from '#services/zikak/ledger'
 import Comment from '#models/comment'
 import Video from '#models/video'
 import UserSetting from '#models/user_setting'
@@ -72,6 +73,7 @@ export default class VideoCommentsController {
         { videoId: current.id, userId: actorId, content },
         { client: trx }
       )
+      await recordComment(trx, current, ctx.auth.user!, created)
       await notifyMember(trx, {
         type: 'comment',
         recipientId: current.userId,

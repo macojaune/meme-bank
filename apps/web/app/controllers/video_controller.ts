@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { recordPublication } from '#services/zikak/ledger'
 import Video from '#models/video'
 import { videoAssetUrl } from '#utils/url_helper'
 import Like from '#models/like'
@@ -26,7 +27,7 @@ export default class VideoUploadController {
         region: request.input('region'),
         personsData: request.input('persons'),
       })
-      await dispatchWebVideoUpload(video, user)
+      await dispatchWebVideoUpload(video)
       session.flash('uploadedVideoId', video.id)
       return response.redirect().toPath('/gallery')
     } catch (error) {
@@ -222,17 +223,19 @@ export default class VideoUploadController {
         return response.unauthorized({ error: 'Authentication required' })
       }
 
-      const video = await Video.findOrFail(params.id)
-
-      // Only owner can publish
-      if (video.userId !== auth.user.id) {
-        return response.forbidden({ error: 'Not authorized' })
-      }
-
-      video.isPublished = true
-      await video.save()
-
-      return response.redirect('/dashboard')
+      const userId = auth.user.id
+      const allowed = await db.transaction(async (client) => {
+        const video = await Video.query({ client }).where('id', params.id).forUpdate().firstOrFail()
+        if (video.userId !== userId) return false
+        if (!video.isPublished) {
+          await video.merge({ isPublished: true }).save()
+          await recordPublication(client, video)
+        }
+        return true
+      })
+      return allowed
+        ? response.redirect('/dashboard')
+        : response.forbidden({ error: 'Not authorized' })
     } catch (error) {
       console.error('Publish error:', error)
       return response.redirect('/dashboard')

@@ -3,6 +3,8 @@ import db from '@adonisjs/lucid/services/db'
 import logger from '@adonisjs/core/services/logger'
 import { DateTime } from 'luxon'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { eligible, rememberMedia } from '#services/zikak/ledger'
+import User from '#models/user'
 import Video from '#models/video'
 import VideoRemix from '#models/video_remix'
 import QueueService from '#services/queue_service'
@@ -122,7 +124,8 @@ export async function completeRemix(
   token: string,
   filePath: string,
   durationSeconds: number,
-  thumbnailPath: string | null
+  thumbnailPath: string | null,
+  fingerprint: string
 ) {
   const completed = await db.transaction(async (client) => {
     const pending = await VideoRemix.find(remixId, { client })
@@ -159,6 +162,9 @@ export async function completeRemix(
       },
       { client }
     )
+
+    const requester = await User.findOrFail(current.requesterId, { client })
+    await rememberMedia(client, video, fingerprint, eligible(requester))
 
     // Snapshot the immediate source. Each remix can then be edited independently.
     await client.rawQuery(

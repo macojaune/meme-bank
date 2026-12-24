@@ -8,6 +8,7 @@ import db from '@adonisjs/lucid/services/db'
 import logger from '@adonisjs/core/services/logger'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import User from '#models/user'
+import { fingerprintFile, rememberEdit } from '#services/zikak/ledger'
 import Video from '#models/video'
 import VideoEdit from '#models/video_edit'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
@@ -120,7 +121,7 @@ async function updateTranscript(
 async function replace(
   edit: VideoEdit,
   token: string,
-  render: { durationSeconds: number; fullLength: boolean } | null
+  render: { durationSeconds: number; fullLength: boolean; before: string; after: string } | null
 ) {
   return db.transaction(async (client) => {
     const video = await source(edit, client)
@@ -136,8 +137,10 @@ async function replace(
     }
     if (!render && !locked.coverOnly) throw new Error('Missing video render')
     const needsTranscript = render && (await updateTranscript(locked, render.fullLength, client))
-    if (render) await video.merge({ ...files, durationSeconds: render.durationSeconds }).save()
-    else await video.merge({ thumbnailPath: files.thumbnailPath }).save()
+    if (render) {
+      await rememberEdit(client, video, render.before, render.after)
+      await video.merge({ ...files, durationSeconds: render.durationSeconds }).save()
+    } else await video.merge({ thumbnailPath: files.thumbnailPath }).save()
     await locked
       .merge({ outputPath: video.filePath, status: 'ready', processingToken: null })
       .save()
@@ -177,7 +180,12 @@ export async function processVideoEdit(id: string, job: Job<JobData>): Promise<J
     } else {
       const { size, duration, durationSeconds } = await extract(edit, input, output, true)
       const fullLength = edit.startMs === 0 && (await reachesSourceEnd(input, edit.endMs))
-      render = { durationSeconds, fullLength }
+      render = {
+        durationSeconds,
+        fullLength,
+        before: await fingerprintFile(input),
+        after: await fingerprintFile(output),
+      }
       jpeg = await extractThumbnail(
         output,
         duration,

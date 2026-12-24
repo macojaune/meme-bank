@@ -48,7 +48,7 @@ router
 // Public launch landing with a read-only preview of published content.
 router.get('/', async ({ inertia, auth, response }) => {
   response.header('Cache-Control', 'private, no-store')
-  let leaderboard: Array<{ rank: number; fullName: string; totalPoints: number }> = []
+  let leaderboard: Array<{ rank: number; fullName: string; zikak: number }> = []
   let previewVideos: Array<{
     id: string
     title: string
@@ -59,20 +59,18 @@ router.get('/', async ({ inertia, auth, response }) => {
   }> = []
 
   try {
-    const { default: User } = await import('#models/user')
+    const { leaderboard: ranking } = await import('#services/zikak/totals')
     const { videoAssetUrl } = await import('#utils/url_helper')
 
     const [leaderboardData, videos] = await Promise.all([
-      auth.user
-        ? User.query().where('totalPoints', '>', 0).orderBy('totalPoints', 'desc').limit(5)
-        : [],
+      auth.user ? ranking().limit(5) : [],
       homePreview(),
     ])
 
     leaderboard = leaderboardData.map((user, index) => ({
       rank: index + 1,
-      fullName: user.fullName ?? 'Membre MemeBank',
-      totalPoints: user.totalPoints,
+      fullName: user.full_name ?? 'Membre MemeBank',
+      zikak: user.zikak,
     }))
 
     previewVideos = videos.map((video) => ({

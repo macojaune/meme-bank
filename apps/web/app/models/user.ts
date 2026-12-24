@@ -67,13 +67,16 @@ export default class User extends compose(BaseModel, AuthFinder) {
   @column({ serializeAs: null })
   declare password: string
 
-  @column()
+  @column({ serializeAs: null })
   declare resetToken: string | null
 
   @column.dateTime()
   declare resetTokenExpiresAt: DateTime | null
 
-  @column()
+  @column({ serializeAs: null })
+  declare verifiedEmailHash: string | null
+
+  @column({ serializeAs: null })
   declare totalPoints: number
 
   @column()

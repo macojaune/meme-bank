@@ -353,7 +353,8 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
       reason: 'upload',
       reference_id: video.id,
     })
-    assert.lengthOf(uploadPoints, 1)
+    assert.lengthOf(uploadPoints, 0)
+    assert.isUndefined(await db.from('zikak_ledger').where('user_id', owner.id).first())
     const anonymousObject = await fetch(`${objectEndpoint}/${privateBucket}/${video.filePath}`)
     assert.equal(anonymousObject.status, 403)
     await anonymousObject.body?.cancel()

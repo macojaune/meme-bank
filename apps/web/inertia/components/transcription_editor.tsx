@@ -45,7 +45,7 @@ export default function TranscriptionEditor({
           className="btn-neo text-sm px-4 py-2 font-bold"
           disabled={!text.trim()}
         >
-          Soumettre (+10 pts)
+          Soumettre
         </button>
         <button type="button" onClick={onCancel} className="btn-neo-brick text-sm px-4 py-2">
           Annuler

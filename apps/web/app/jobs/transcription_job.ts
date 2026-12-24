@@ -12,6 +12,7 @@ import { getRemixSource } from '#services/video_remix'
 import { excerptTranscript } from '#services/remix_transcription'
 import { enqueueVideoJob } from '#services/video_processing_queue'
 import QueueService from '#services/queue_service'
+import { recordPublication } from '#services/zikak/ledger'
 import Video from '#models/video'
 import VideoRemix from '#models/video_remix'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
@@ -109,31 +110,20 @@ async function store(data: TranscriptionJobData, result: TranscriptionResult | n
       { client }
     )
 
-    return {
-      webUpload:
-        !state.edited && !remix && !video.skipAutoTranscription && !video.remixedFromVideoId,
+    const webUpload =
+      !state.edited && !remix && !video.skipAutoTranscription && !video.remixedFromVideoId
+    // Use the same row lock as manual publication. A failed transaction leaves
+    // the transcription job retryable, including the publication and its reward.
+    if (webUpload && result?.text.trim() && !video.isPublished) {
+      await video.merge({ isPublished: true }).save()
+      await recordPublication(client, video)
     }
+    return { webUpload }
   })
 }
 
-// Keep the web form's existing policy separate from the revision transaction.
-// Both the caller and the conditional update exclude private imports and remixes.
-async function publishWebUpload(videoId: string, filePath: string) {
-  try {
-    await Video.query()
-      .where({ id: videoId, filePath })
-      .whereNotNull('user_id')
-      .whereNull('remixed_from_video_id')
-      .where('skip_auto_transcription', false)
-      .where('is_published', false)
-      .update({ isPublished: true })
-  } catch {
-    logger.warn({ videoId }, 'Could not publish web upload')
-  }
-}
-
 export async function processTranscriptionJob(job: Job<TranscriptionJobData>): Promise<JobResult> {
-  const { videoId, filePath, language } = job.data
+  const { videoId, language } = job.data
   const state = await target(job.data)
   if (!state) return { success: true, data: { skipped: true } }
   let result: TranscriptionResult
@@ -162,7 +152,6 @@ export async function processTranscriptionJob(job: Job<TranscriptionJobData>): P
   if (!stored) return { success: true, data: { skipped: true } }
   // Remix search uses the current SQL revision. Keep private speech out of Redis.
   if (stored.webUpload && result.text.trim()) {
-    await publishWebUpload(videoId, filePath)
     if (aiConfig.embeddingsEnabled) {
       try {
         await enqueueVideoJob(

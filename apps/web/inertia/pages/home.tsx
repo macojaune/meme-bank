@@ -14,7 +14,7 @@ import { submitWaitlist } from '../utils/waitlist'
 interface LeaderboardEntry {
   rank: number
   fullName: string
-  totalPoints: number
+  zikak: number
 }
 
 interface HomeProps {
@@ -254,7 +254,7 @@ export default function Home({
                     <li key={person.rank} className="border-4 border-black bg-white p-4 shadow-neo-sm">
                       <span className="text-sm font-black">#{person.rank}</span>
                       <p className="mt-2 truncate font-black">{person.fullName}</p>
-                      <p className="mt-1 text-sm font-bold">{person.totalPoints.toLocaleString('fr-FR')} points</p>
+                      <p className="mt-1 text-sm font-bold">{person.zikak.toLocaleString('fr-FR')} ZIKAK</p>
                     </li>
                   ))}
                 </ol>

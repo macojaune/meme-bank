@@ -1,5 +1,6 @@
 import { BaseCommand, args } from '@adonisjs/core/ace'
 import type { CommandOptions } from '@adonisjs/core/types/ace'
+import { startZikakWorker } from '#services/zikak/worker'
 import QueueService from '#services/queue_service'
 import { createTranscriptionWorker } from '#jobs/transcription_job'
 import { createEmbeddingWorker } from '#jobs/embedding_job'
@@ -14,7 +15,7 @@ export default class QueueWork extends BaseCommand {
 
   @args.string({
     description:
-      'Queue name (transcription, embedding, videoProcessing, remix, deadLetter, digest, or all)',
+      'Queue name (transcription, embedding, videoProcessing, remix, deadLetter, digest, zikak, or all)',
     required: false,
   })
   declare queue: string
@@ -79,10 +80,16 @@ export default class QueueWork extends BaseCommand {
         workers.push(startCorrectionDigestWorker())
       }
 
+      if (queueName === 'all' || queueName === 'zikak') {
+        const sync = startZikakWorker()
+        if (sync) workers.push(sync)
+        else if (queueName === 'zikak') return
+      }
+
       if (workers.length === 0) {
         this.logger.error(`Unknown queue: ${queueName}`)
         this.logger.info(
-          'Available queues: transcription, embedding, videoProcessing, remix, deadLetter, digest, all'
+          'Available queues: transcription, embedding, videoProcessing, remix, deadLetter, digest, zikak, all'
         )
         return
       }

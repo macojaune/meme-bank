@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import db from '@adonisjs/lucid/services/db'
 import logger from '@adonisjs/core/services/logger'
 import type { Job } from 'bullmq'
+import { fingerprintFile } from '#services/zikak/ledger'
 import Video from '#models/video'
 import VideoRemix from '#models/video_remix'
 import { completeRemix, getRemixSource, SOURCE_UNAVAILABLE } from '#services/video_remix'
@@ -81,7 +82,14 @@ export async function processRemixJob(job: Job<JobData>): Promise<JobResult> {
     uploaded = true
     await uploadOutput(file, outputPath, size)
     if (jpeg) await uploadThumbnail(poster, jpeg, true)
-    finalized = await completeRemix(remixId, token, file, durationSeconds, jpeg ? poster : null)
+    finalized = await completeRemix(
+      remixId,
+      token,
+      file,
+      durationSeconds,
+      jpeg ? poster : null,
+      await fingerprintFile(outputPath)
+    )
     return { success: finalized }
   } catch (err) {
     const invalid = err instanceof InvalidRemix

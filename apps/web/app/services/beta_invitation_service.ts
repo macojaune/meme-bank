@@ -3,6 +3,7 @@ import { DateTime } from 'luxon'
 import vine from '@vinejs/vine'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
+import { activateAccount } from '#services/zikak/ledger'
 import BetaInvitation from '#models/beta_invitation'
 import User from '#models/user'
 
@@ -125,6 +126,7 @@ export default class BetaInvitationService {
       )
       invitation.redeemedAt = DateTime.utc()
       await invitation.save()
+      await activateAccount(client, user)
       return user
     })
   }

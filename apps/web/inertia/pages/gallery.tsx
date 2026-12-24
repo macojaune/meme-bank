@@ -6,7 +6,6 @@ import ExplorerSearch from '../components/explorer_search'
 import VideoCard, { type Playback, type Video } from '../components/video_card'
 import UploadStatus from '../components/upload_status'
 import VideoModal from '../components/video_modal'
-import PointsToast from '../components/points_toast'
 import { readFilters, searchParams, type Filters } from '../utils/gallery'
 import { deleteVideo } from '../utils/delete_video'
 import { trackEvent } from '../utils/analytics'
@@ -297,7 +296,6 @@ export default function Gallery({ uploadedVideoId, userId, likedVideoIds }: Gall
           setSelection((current) => current && { ...current, video: update(current.video) })
         }}
       />
-      <PointsToast userId={userId} />
     </Navigation>
   )
 }

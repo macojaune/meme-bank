@@ -5,7 +5,6 @@ interface TranscriptionRevision {
   text: string
   status: string
   revisionNumber: number
-  pointsAwarded: number
   correctedByUserId: string | null
   createdAt: string
 }
@@ -92,11 +91,6 @@ export default function TranscriptionHistory({ videoId }: TranscriptionHistoryPr
                   {revision.status === 'community_corrected' && '👥 Communauté'}
                   {revision.status === 'admin_validated' && '✅ Validé'}
                 </span>
-                {revision.pointsAwarded > 0 && (
-                  <span className="text-xs px-2 py-1 bg-green-200 rounded font-bold">
-                    +{revision.pointsAwarded} pts
-                  </span>
-                )}
                 {index === 0 && (
                   <span className="text-xs px-2 py-1 bg-blue-200 rounded font-bold">ACTUEL</span>
                 )}
