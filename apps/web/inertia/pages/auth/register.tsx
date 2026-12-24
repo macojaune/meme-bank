@@ -80,7 +80,6 @@ export default function Register({ invitation }: { invitation: { email: string }
         )}
 
         {invitation ? (
-          {/* A submit before hydration must never put credentials in the URL. */}
           <form action="/register" method="post" onSubmit={handleSubmit} className="space-y-5">
             <div>
               <label
