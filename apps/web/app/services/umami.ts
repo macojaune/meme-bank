@@ -15,7 +15,11 @@ async function send(
 
   const response = await fetch('https://analytics.macojaune.com/api/send', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (Server)' },
+    // Umami ignores generic server agents even when it responds with HTTP 200.
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': 'MemeBank/1.0 (AdonisJS; analytics)',
+    },
     redirect: 'error',
     signal: AbortSignal.timeout(3000),
     body: JSON.stringify({

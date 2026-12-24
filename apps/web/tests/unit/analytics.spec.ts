@@ -80,8 +80,10 @@ test.group('Analytics', (group) => {
     const origin = env.get('PASSWORD_RESET_ORIGIN')
     const mode = env.get('NODE_ENV')
     const calls: unknown[] = []
+    const agents: (string | null)[] = []
     try {
       globalThis.fetch = async (url, init) => {
+        agents.push(new Headers(init?.headers).get('User-Agent'))
         calls.push([String(url), JSON.parse(String(init?.body))])
         throw new Error('Simulated analytics outage')
       }
@@ -99,6 +101,7 @@ test.group('Analytics', (group) => {
         language: 'fr-FR',
       }
       const endpoint = 'https://analytics.macojaune.com/api/send'
+      assert.deepEqual(agents, Array(2).fill('MemeBank/1.0 (AdonisJS; analytics)'))
       assert.deepEqual(calls, [
         [
           endpoint,
