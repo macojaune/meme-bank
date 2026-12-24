@@ -9,7 +9,7 @@ Core product flows:
 - let the community correct transcriptions
 - tag videos with people/entities
 - search the archive
-- award points for uploads, corrections, downloads, and milestones
+- award ZIKAK for activated accounts, published contributions and first comments
 
 ## Stack
 

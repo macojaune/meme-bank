@@ -27,7 +27,7 @@ node ace zikak retry --dry-run
 node ace zikak retry --apply --target <nom-de-base>
 ```
 
-Sans `--apply`, aucune écriture durable. Vérifier la base, les exclusions et le compteur `unavailable`. Après application, une seconde simulation doit donner zéro nouveau gain en l’absence de nouvelles contributions. Contrôler que la base ne contient aucune donnée de recette à transmettre.
+Sans `--apply`, aucune écriture durable. Vérifier la base, les exclusions et le compteur `unavailable`. Effectuer le rattrapage dès la migration, synchronisation encore coupée, pour réserver les empreintes des fichiers historiques avant les nouveaux dépôts. Après application, une seconde simulation doit donner zéro nouveau gain en l’absence de nouvelles contributions. Contrôler que la base ne contient aucune donnée de recette à transmettre.
 
 Le worker `queue:work all` vérifie le journal toutes les trois secondes quand `ZIKAK_SYNC_ENABLED=true`. Toute autre valeur coupe les envois sans suspendre les gains. Configurer uniquement au runtime serveur `ZIKAK_API_ORIGIN` (HTTPS), `ZIKAK_APPLICATION_ID` (`memebank-dev` sur develop, `memebank-prod` sur main) et `ZIKAK_INTEGRATION_TOKEN`. La première activation lie la base à son application. Le moteur actuel contient les données réelles. En DEV garder la synchronisation coupée, contrôler uniquement le GET d’un lot inconnu et utiliser une instance fictive pour les tests d’écriture.
 
