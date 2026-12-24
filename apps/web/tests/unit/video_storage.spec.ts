@@ -12,7 +12,9 @@ test('a concurrent deletion returns a missing asset without masking storage fail
     globalThis.fetch = async () => new Response(null, { status: 404 })
     assert.isNull(await openVideoAsset('thumbnails/removed.jpg', false))
     globalThis.fetch = async () => new Response(null, { status: 503 })
-    await assert.rejects(() => openVideoAsset('thumbnails/removed.jpg', false), /read failed/)
+    await assert.rejects(async () => {
+      await openVideoAsset('thumbnails/removed.jpg', false)
+    }, /read failed/)
   } finally {
     disk.getSignedUrl = sign
     globalThis.fetch = fetch
