@@ -150,6 +150,7 @@ export default class VideoUploadController {
     if (!key) return response.notFound()
 
     const asset = await openVideoAsset(key, video.skipAutoTranscription, request.header('range'))
+    if (!asset) return response.notFound()
     const ext = key.split('?')[0].split('.').pop()?.toLowerCase()
     const mimeTypes: Record<string, string> = {
       mp4: 'video/mp4',
