@@ -97,7 +97,7 @@ export async function syncPass(config: ZikakConfig, send = deliver) {
         status: result.status,
         lease: null,
         error_code: result.error,
-        next_attempt_at: db.raw("now() + ? * interval '1 second'", [seconds]),
+        next_attempt_at: db.connection().knexRawQuery("now() + ? * interval '1 second'", [seconds]),
       })
       if (
         result.status === 'retry' ||

@@ -292,9 +292,11 @@ test.group('Agent video import — isolated HTTP and queues', (group) => {
     const route = '/api/agent/token'
     const member = new WebSession()
     await member.request('/login', { inertia: true })
-    assert.equal((await member.request(route, { post: true })).status, 401)
+    const anonymous = await member.request(route, { post: true })
+    assert.equal(anonymous.status, 401)
     await member.login(owner.email)
-    assert.equal((await member.request(route, { post: true })).status, 403)
+    const forbidden = await member.request(route, { post: true })
+    assert.equal(forbidden.status, 403)
 
     const admin = await User.create({ email: 'cli-admin@example.invalid', password, isAdmin: true })
     const session = new WebSession()

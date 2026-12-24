@@ -48,10 +48,16 @@ export default class Zikak extends BaseCommand {
     if (this.action === 'retry') {
       const rows = db.from('zikak_ledger').where('status', 'blocked')
       // Retain attempts so the worker checks the receipt before any replay.
-      const count = this.apply
-        ? await rows.update({ status: 'retry', next_attempt_at: db.raw('now()'), error_code: null })
-        : Number((await rows.count('* as total').first())?.total ?? 0)
-      return { dryRun: !this.apply, retry: count }
+      if (!this.apply) {
+        const result = await rows.count('* as total').first()
+        return { dryRun: true, retry: Number(result?.total ?? 0) }
+      }
+      const retry = await rows.update({
+        status: 'retry',
+        next_attempt_at: new Date(),
+        error_code: null,
+      })
+      return { dryRun: false, retry }
     }
     const states = await db
       .from('zikak_ledger')

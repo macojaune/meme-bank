@@ -123,7 +123,7 @@ async function store(data: TranscriptionJobData, result: TranscriptionResult | n
 }
 
 export async function processTranscriptionJob(job: Job<TranscriptionJobData>): Promise<JobResult> {
-  const { videoId, language } = job.data
+  const { videoId, filePath, language } = job.data
   const state = await target(job.data)
   if (!state) return { success: true, data: { skipped: true } }
   let result: TranscriptionResult
