@@ -145,6 +145,10 @@ export async function deliver(
     batch_id: reference,
     entries: [{ reference, subject_id: subjectId, amount, reason, occurred_at: occurredAt }],
   })
+  // ZIKAK rolls back the entire batch on a balance error. A later credit can cover a debit.
+  if (result.status === 422 && amount < 0) {
+    return { status: 'pending', error: 'balance_unavailable' }
+  }
   if (
     result.status === 409 &&
     result.body?.error === 'identity_unresolved' &&

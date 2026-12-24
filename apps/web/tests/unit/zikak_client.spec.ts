@@ -50,6 +50,10 @@ async function withServer(
     if (step === 'disconnect') return res.destroy()
     const [status, body] = step
     if (status === 307) res.setHeader('location', '/unexpected')
+    if (typeof body === 'string') {
+      res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' })
+      return res.end(body)
+    }
     res.writeHead(status, { 'content-type': 'application/json' })
     res.end(JSON.stringify(body))
   })
@@ -174,6 +178,62 @@ test.group('ZIKAK integration client', () => {
         assert.deepEqual(calls[1].data, calls[5].data)
       }
     )
+  })
+
+  test('retries an uncovered debit unchanged after a credit and recovers its receipt', async ({
+    assert,
+  }) => {
+    const debit = { ...movement, reference: 'debit:1', amount: -2, reason: 'moderation' }
+    const debitReceipt = { ...receipt, batch_id: debit.reference }
+    const readDebit = 'GET /api/integrations/v1/point-batches/debit%3A1'
+    await withServer(
+      [
+        [200, linked],
+        [422, 'negative balance or integer overflow\n'],
+        [200, linked],
+        [200, receipt],
+        [404],
+        [200, linked],
+        [200, debitReceipt],
+        [200, debitReceipt],
+      ],
+      async (config, calls) => {
+        assert.deepEqual(await deliver(config, identity, debit, false), {
+          status: 'pending',
+          error: 'balance_unavailable',
+        })
+        assert.deepEqual(await deliver(config, identity, movement, false), {
+          status: 'sent',
+          receipt,
+        })
+        for (let attempt = 0; attempt < 2; attempt++) {
+          assert.deepEqual(await deliver(config, identity, debit, true), {
+            status: 'sent',
+            receipt: debitReceipt,
+          })
+        }
+        assert.deepEqual(
+          calls.map((c) => c.route),
+          [resolve, submit, resolve, submit, readDebit, resolve, submit, readDebit]
+        )
+        assert.deepEqual(calls[1].data, { batch_id: debit.reference, entries: [debit] })
+        assert.deepEqual(calls[6].data, calls[1].data)
+      }
+    )
+  })
+
+  test('keeps 422 blocked for credits, identity resolution and receipt reads', async ({
+    assert,
+  }) => {
+    const debit = { ...movement, reference: 'debit:1', amount: -2 }
+    const refused: Step = [422, 'sensitive details']
+    await withServer([[200, linked], refused, refused, refused], async (config, calls) => {
+      const blocked = { status: 'blocked', error: 'http_422' }
+      assert.deepEqual(await deliver(config, identity, movement, false), blocked)
+      assert.deepEqual(await deliver(config, identity, debit, false), blocked)
+      assert.deepEqual(await deliver(config, identity, debit, true), blocked)
+      assert.lengthOf(calls, 4)
+    })
   })
 
   test('distinguishes unresolved identities, conflicts and credentials without leaking details', async ({

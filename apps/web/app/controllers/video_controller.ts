@@ -1,5 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import { recordPublication } from '#services/zikak/ledger'
+import { recordPublication, reverseModeratedGain } from '#services/zikak/ledger'
 import Video from '#models/video'
 import { videoAssetUrl } from '#utils/url_helper'
 import Like from '#models/like'
@@ -120,6 +120,7 @@ export default class VideoUploadController {
       if (!video || !canViewVideo(video, user.id)) return response.notFound()
       if (!canManageVideo(video, user)) return response.forbidden()
 
+      if (video.userId !== user.id) await reverseModeratedGain(client, user, 'meme', video.id)
       const disk = videoDisk(video.skipAutoTranscription)
       await disk.delete(video.filePath)
       if (video.thumbnailPath) await disk.delete(video.thumbnailPath)

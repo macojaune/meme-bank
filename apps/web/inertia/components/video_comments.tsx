@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react'
 import { Button } from '~/components/motion/button/base'
 import { trackEvent } from '../utils/analytics'
 
-type VideoComment = { id: string; content: string; author: string; isMine: boolean }
+type VideoComment = {
+  id: string
+  content: string
+  author: string
+  isMine: boolean
+  canDelete: boolean
+}
 type CommentPage = { comments: VideoComment[]; page: number; lastPage: number; canPost: boolean }
 
 const action =
@@ -115,7 +121,7 @@ export default function VideoComments({ videoId }: { videoId: string }) {
             {data.comments.map((comment) => (
               <li key={comment.id} className="space-y-2 py-3">
                 <span className="font-bold">{comment.author}</span>
-                {editing === comment.id ? (
+                {comment.isMine && editing === comment.id ? (
                   <form
                     className="space-y-2"
                     onSubmit={(e) => {
@@ -154,28 +160,34 @@ export default function VideoComments({ videoId }: { videoId: string }) {
                 ) : (
                   <>
                     <p className="whitespace-pre-wrap break-words">{comment.content}</p>
-                    {comment.isMine && (
+                    {(comment.isMine || comment.canDelete) && (
                       <div className="flex flex-wrap gap-2">
-                        <Button
-                          className={action}
-                          disabled={saving}
-                          onClick={() => {
-                            setEditing(comment.id)
-                            setEditText(comment.content)
-                          }}
-                        >
-                          Modifier le commentaire
-                        </Button>
-                        <Button
-                          className={action}
-                          disabled={saving}
-                          onClick={() => {
-                            if (window.confirm('Supprimer ton commentaire ?'))
-                              void save('DELETE', comment.id)
-                          }}
-                        >
-                          Supprimer le commentaire
-                        </Button>
+                        {comment.isMine && (
+                          <Button
+                            className={action}
+                            disabled={saving}
+                            onClick={() => {
+                              setEditing(comment.id)
+                              setEditText(comment.content)
+                            }}
+                          >
+                            Modifier le commentaire
+                          </Button>
+                        )}
+                        {comment.canDelete && (
+                          <Button
+                            className={action}
+                            disabled={saving}
+                            onClick={() => {
+                              const message = comment.isMine
+                                ? 'Supprimer ton commentaire ?'
+                                : 'Retirer ce commentaire ? Son auteur perdra les ZIKAK associés, le cas échéant.'
+                              if (window.confirm(message)) void save('DELETE', comment.id)
+                            }}
+                          >
+                            {comment.isMine ? 'Supprimer le commentaire' : 'Retirer le commentaire'}
+                          </Button>
+                        )}
                       </div>
                     )}
                   </>

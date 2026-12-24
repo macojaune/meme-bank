@@ -15,6 +15,12 @@ Le serveur écrit le gain dans la transaction de la contribution. Les contrainte
 
 L’invitation peut être transmise manuellement. Seule la consommation réussie d’un lien de réinitialisation envoyé à l’adresse courante prouve sa possession. Les autres adresses sont signalées non vérifiées et peuvent nécessiter un rapprochement dans ZIKAK. Seule la résolution reçoit l’adresse, jamais le lot ou Umami.
 
+## Modération
+
+Quand un administrateur retire le mème publié ou le commentaire d’un autre membre, la transaction inscrit l’opposé du montant initial. La référence du gain ne peut être annulée qu’une fois. Un doublon sans gain, un commentaire ultérieur, la clôture d’un signalement ou une suppression par l’auteur ne provoquent aucun retrait. Supprimer un mème ne pénalise pas les auteurs de ses commentaires. Le produit ne propose pas de rétablissement.
+
+Le total local tient compte du retrait immédiatement. Le worker attend le reçu du gain avant d’envoyer le retrait, y compris si plusieurs workers tournent. Une réponse 422 sur un retrait laisse la ligne en attente avec le code `balance_unavailable`. Le worker vérifie le reçu puis réessaie avec la même référence et le même montant après une minute, puis à intervalles croissants, jusqu’à une heure. Les nouveaux gains continuent de partir. Si le refus persiste, contrôler le solde ZIKAK et la contribution cumulée de l’application. Ne pas modifier le journal manuellement.
+
 ## Exploitation
 
 Exécuter les commandes Ace côté serveur dans le conteneur web. La sortie JSON est agrégée. La simulation utilise la même transaction puis l’annule. Aucun événement Umami de rattrapage. Le rattrapage lit les médias historiques du stockage, à prévoir avant l’ouverture des envois. Il considère les comptes déjà créés, les publications et le premier commentaire conservé de chaque membre sur chaque mème. Les dates de création servent de dates historiques lorsque l’instant de publication n’a pas été conservé.

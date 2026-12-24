@@ -45,8 +45,12 @@ async function claimNext() {
     `UPDATE zikak_ledger SET lease = ?, attempts = attempts + 1,
         next_attempt_at = now() + interval '1 minute'
       WHERE reference = (
-        SELECT reference FROM zikak_ledger
+        SELECT reference FROM zikak_ledger AS candidate
         WHERE status IN ('queued','retry','pending') AND next_attempt_at <= now()
+          AND (reverses IS NULL OR EXISTS (
+            SELECT 1 FROM zikak_ledger AS gain
+            WHERE gain.reference = candidate.reverses AND gain.status = 'sent'
+          ))
         ORDER BY next_attempt_at, reference LIMIT 1 FOR UPDATE SKIP LOCKED
       ) RETURNING *`,
     [randomUUID()]
@@ -72,10 +76,13 @@ export async function syncPass(config: ZikakConfig, send = deliver) {
       .select('id', 'email', 'verified_email_hash')
       .where('id', row.user_id)
       .first()
-    const result = user
+    // A published video can outlive its owner. The acknowledged gain already
+    // has a bound subject, so a reversal doesn't require a retained email.
+    const identity = user ? identityFor(user) : row.reverses ? { subject_id: row.user_id } : null
+    const result = identity
       ? await send(
           config,
-          identityFor(user),
+          identity,
           {
             reference: row.reference,
             subject_id: row.user_id,

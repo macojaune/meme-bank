@@ -164,6 +164,33 @@ export async function rememberEdit(trx: Tx, video: Video, before: string, after:
   }
 }
 
+// Called under the content lock. A copy can have the same fingerprint as a paid
+// publication, so only the original publication's video ID can reverse it.
+export async function reverseModeratedGain(
+  trx: Tx,
+  actor: Pick<User, 'id' | 'isAdmin'>,
+  kind: 'meme' | 'comment',
+  id: string
+) {
+  if (actor.isAdmin !== true) return
+  const source =
+    kind === 'meme'
+      ? `gain.reason = 'meme_published' AND gain.contribution = (
+           SELECT 'meme:' || media.fingerprint FROM zikak_media media
+           JOIN zikak_publications publication USING (video_id, fingerprint)
+           WHERE media.video_id = ?
+         )`
+      : `gain.reason IN ('comment_text', 'comment_emoji') AND gain.source_id = ?`
+  await trx.rawQuery(
+    `INSERT INTO zikak_ledger (user_id, contribution, reverses, reason, amount, occurred_at)
+     SELECT gain.user_id, 'removal:' || gain.reference, gain.reference, ?, -gain.amount, now()
+     FROM zikak_ledger gain
+     WHERE gain.user_id <> ? AND ${source}
+     ON CONFLICT (reverses) DO NOTHING`,
+    [kind + '_removed', actor.id, id]
+  )
+}
+
 export async function recordComment(
   trx: Tx,
   video: Video,

@@ -1,5 +1,7 @@
 import { test } from '@japa/runner'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DateTime } from 'luxon'
@@ -15,6 +17,7 @@ import {
   recordPublication,
   rememberEdit,
   rememberMedia,
+  reverseModeratedGain,
 } from '#services/zikak/ledger'
 import { backfill } from '#services/zikak/backfill'
 import { syncPass } from '#services/zikak/worker'
@@ -48,6 +51,7 @@ test.group('ZIKAK — PostgreSQL', (group) => {
         '1795900000000_create_video_remixes',
         '1797000000489_add_user_admin',
         '1797000000493_create_zikak_ledger',
+        '1797000000494_add_zikak_reversals',
       ])
         await copyFile(app.migrationsPath(name + '.ts'), join(path, name + '.ts'))
       config.migrations = { ...saved, paths: [path] }
@@ -166,6 +170,167 @@ test.group('ZIKAK — PostgreSQL', (group) => {
     }
     assert.equal(await totalZikak(author.id), 60)
   })
+  test('only the paid publication and first comment can be reversed, at their original amounts', async ({
+    assert,
+  }) => {
+    const author = await member()
+    const admin = await member(true)
+    const source = await video(author, 'paid')
+    const copy = await video(author, 'paid')
+    const imported = await video(author, 'imported', true)
+    const first = await Comment.create({
+      videoId: source.id,
+      userId: author.id,
+      content: '😂',
+      createdAt: DateTime.now().minus({ seconds: 1 }),
+    })
+    const next = await Comment.create({ videoId: source.id, userId: author.id, content: 'texte' })
+    await db.transaction(async (trx) => {
+      await recordPublication(trx, source)
+      await recordPublication(trx, copy)
+      await recordPublication(trx, imported)
+      await recordComment(trx, source, author, first)
+      await recordComment(trx, source, author, next)
+      await rememberEdit(trx, source, 'paid', 'edited')
+    })
+    await first.merge({ content: 'maintenant du texte' }).save()
+    await db.transaction(async (trx) => {
+      await reverseModeratedGain(trx, admin, 'meme', copy.id)
+      await reverseModeratedGain(trx, admin, 'meme', imported.id)
+      await reverseModeratedGain(trx, admin, 'comment', next.id)
+      await reverseModeratedGain(trx, author, 'comment', first.id)
+      await reverseModeratedGain(trx, { id: author.id, isAdmin: true }, 'meme', source.id)
+    })
+    assert.equal(await totalZikak(author.id), 6)
+    await assert.rejects(
+      () =>
+        db.transaction(async (trx) => {
+          await reverseModeratedGain(trx, admin, 'meme', source.id)
+          throw new Error('removal failed')
+        }),
+      /removal failed/
+    )
+    assert.equal(await totalZikak(author.id), 6)
+    await Promise.all(
+      [1, 2].map(() =>
+        db.transaction(async (trx) => {
+          await reverseModeratedGain(trx, admin, 'comment', first.id)
+          await reverseModeratedGain(trx, admin, 'meme', source.id)
+        })
+      )
+    )
+    assert.equal(await totalZikak(author.id), 0)
+    const journal = await db.from('zikak_ledger')
+    assert.lengthOf(journal, 4)
+    const debits = journal.filter((row) => row.reverses)
+    assert.sameMembers(
+      debits.map((row) => row.amount),
+      [-1, -5]
+    )
+    for (const row of debits) {
+      assert.equal(row.amount, -journal.find((e) => e.reference === row.reverses).amount)
+      assert.equal(row.user_id, author.id)
+    }
+    assert.equal((await backfill(true)).entries, 0)
+  })
+
+  test('a debit waits for the grant receipt and retries after a balance refusal without blocking grants', async ({
+    assert,
+    cleanup,
+  }) => {
+    const author = await member()
+    const admin = await member(true)
+    const before = await video(author, 'before')
+    const after = await video(author, 'after')
+    const calls: { reference: string; amount: number }[] = []
+    let linked = false
+    let funded = false
+    const server = createServer(async (req, res) => {
+      if (req.method === 'GET') return res.writeHead(404).end()
+      let payload = ''
+      for await (const chunk of req) payload += chunk
+      const body = JSON.parse(payload)
+      const application_id = 'memebank-local'
+      if (req.url?.endsWith('/subjects/resolve')) {
+        return res.end(
+          JSON.stringify({
+            application_id,
+            subject_id: body.subject_id,
+            status: linked ? 'linked' : 'pending',
+            can_sync_points: linked,
+          })
+        )
+      }
+      const [entry] = body.entries
+      calls.push(entry)
+      if (entry.amount < 0 && !funded) {
+        return res.writeHead(422).end('negative balance or integer overflow')
+      }
+      res.end(
+        JSON.stringify({
+          application_id,
+          batch_id: body.batch_id,
+          entries_count: 1,
+          applied: true,
+          applied_at: new Date().toISOString(),
+        })
+      )
+    })
+    server.listen(0, '127.0.0.1')
+    cleanup(() => {
+      server.close()
+    })
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('No fake server')
+    const config = {
+      applicationId: 'memebank-local',
+      token: randomUUID(),
+      origin: 'http://127.0.0.1:' + address.port,
+    }
+    await db.transaction(async (trx) => {
+      await recordPublication(trx, before)
+      await reverseModeratedGain(trx, admin, 'meme', before.id)
+    })
+    const debit = () => db.from('zikak_ledger').whereNotNull('reverses').firstOrFail()
+    await Promise.all([syncPass(config), syncPass(config)])
+    assert.lengthOf(calls, 0)
+    assert.equal((await debit()).attempts, 0)
+    linked = true
+    await db
+      .from('zikak_ledger')
+      .where('status', 'pending')
+      .update({ next_attempt_at: new Date(0) })
+    await syncPass(config)
+    assert.deepEqual(
+      calls.map((e) => e.amount),
+      [5, -5]
+    )
+    assert.equal((await debit()).error_code, 'balance_unavailable')
+    await db.transaction((trx) => recordPublication(trx, after))
+    await syncPass(config)
+    assert.deepEqual(
+      calls.map((e) => e.amount),
+      [5, -5, 5]
+    )
+    funded = true
+    await db
+      .from('zikak_ledger')
+      .where('status', 'pending')
+      .update({ next_attempt_at: new Date(0) })
+    await syncPass(config)
+    assert.deepEqual(calls[3], calls[1])
+    await db.transaction((trx) => reverseModeratedGain(trx, admin, 'meme', after.id))
+    await Promise.all([syncPass(config), syncPass(config)])
+    assert.deepEqual(
+      calls.map((e) => e.amount),
+      [5, -5, 5, -5, -5]
+    )
+    assert.notEqual(calls[4].reference, calls[1].reference)
+    assert.lengthOf(await db.from('zikak_ledger').where('status', 'sent'), 4)
+    assert.equal(await totalZikak(author.id), 0)
+  })
+
   test('leased deliveries persist, retry identically and reject application changes', async ({
     assert,
   }) => {
