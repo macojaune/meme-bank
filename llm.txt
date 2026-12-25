@@ -140,3 +140,7 @@ Pour un autre client HTTP, utilise `POST /api/agent/video-import`,
 contenant un tableau JSON de chaînes UTF-8. Par exemple, `persons` contient
 `["Léa Joseph","José Paul"]` et `categories` contient `["Carnaval","Musique"]`.
 Tu peux omettre les listes vides.
+
+## ZIKAK
+
+Le [guide opérateur](ZIKAK.md) décrit les commandes JSON côté serveur. Commence par `node ace zikak status` puis `node ace zikak backfill --dry-run`.

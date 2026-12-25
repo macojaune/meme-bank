@@ -3,7 +3,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import type { MultipartFile } from '@adonisjs/core/bodyparser'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import db from '@adonisjs/lucid/services/db'
-import emitter from '@adonisjs/core/services/emitter'
+import { eligible, fingerprintFile, recordPublication, rememberMedia } from '#services/zikak/ledger'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { canonicalMetadata, type VideoMetadata } from 'memebank-upload/metadata.mjs'
@@ -18,7 +18,6 @@ import Video from '#models/video'
 import Person from '#models/person'
 import type User from '#models/user'
 import VideoTranscription, { TranscriptionStatus } from '#models/video_transcription'
-import VideoUploaded from '#events/video_uploaded'
 import { dispatchVideoProcessing } from '#services/video_processing_queue'
 import { privateBucketName, videoDisk } from '#services/video_storage'
 
@@ -99,6 +98,7 @@ async function writeVideo(
   user: User,
   filePath: string,
   file: MultipartFile,
+  fingerprint: string,
   { title, description, region, personsData, agent }: UploadDetails
 ) {
   await ensureBucket(!!agent)
@@ -126,6 +126,9 @@ async function writeVideo(
     },
     { client }
   )
+
+  await rememberMedia(client, video, fingerprint, !agent && eligible(user))
+  if (video.isPublished) await recordPublication(client, video)
 
   // Attach persons to video if provided
   if (personsData && Array.isArray(personsData) && personsData.length > 0) {
@@ -182,7 +185,8 @@ async function writeVideo(
 
 export async function persistWebUpload(file: MultipartFile, user: User, details: UploadDetails) {
   const filePath = `videos/${randomUUID()}.${file.extname || 'mp4'}`
-  return db.transaction((client) => writeVideo(client, user, filePath, file, details))
+  const fingerprint = await fingerprintFile(file.tmpPath!)
+  return db.transaction((client) => writeVideo(client, user, filePath, file, fingerprint, details))
 }
 
 export class ImportConflict extends Error {}
@@ -197,7 +201,11 @@ export async function importVideo(
   const hash = createHash('sha256').update(
     JSON.stringify([ext, details.title, { ...details.agent, ...canonicalMetadata(details) }])
   )
-  for await (const chunk of createReadStream(file.tmpPath!)) hash.update(chunk)
+  const mediaHash = createHash('sha256')
+  for await (const chunk of createReadStream(file.tmpPath!)) {
+    hash.update(chunk)
+    mediaHash.update(chunk)
+  }
   const fingerprint = hash.digest('hex')
 
   // Keep the storage path stable across retries. A rejected batch must not
@@ -226,7 +234,14 @@ export async function importVideo(
     }
     // Recheck under transaction locks before creating anything or writing storage.
     const metadata = await resolveVideoMetadata(client, user, details)
-    const video = await writeVideo(client, user, `videos/${receipt.id}.${ext}`, file, details)
+    const video = await writeVideo(
+      client,
+      user,
+      `videos/${receipt.id}.${ext}`,
+      file,
+      mediaHash.digest('hex'),
+      details
+    )
     if (metadata.people.size || metadata.categories.size) await syncVideoMetadata(video, metadata)
     await query(client).update({ video_id: video.id, created: true })
     return { video, replayed: false }
@@ -239,13 +254,11 @@ export async function importVideo(
     const receipt: ImportReceipt = await query(client).forUpdate().firstOrFail()
     if (!receipt.video_id) throw new ImportConflict('La vidéo de cet import a été supprimée.')
     if (receipt.dispatched) return
-    await emitter.emit(VideoUploaded, new VideoUploaded(result.video, user))
     await query(client).update({ dispatched: true })
   })
   return result
 }
 
-export async function dispatchWebVideoUpload(video: Video, user: User) {
+export async function dispatchWebVideoUpload(video: Video) {
   await dispatchVideoProcessing(video, true)
-  await emitter.emit(VideoUploaded, new VideoUploaded(video, user))
 }

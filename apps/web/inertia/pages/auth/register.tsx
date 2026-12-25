@@ -1,6 +1,7 @@
 import AuthCard from '~/layouts/auth_card'
 import { Head, Link, useForm } from '@inertiajs/react'
 import { useEffect, useRef, useState } from 'react'
+import { trackEvent } from '../../utils/analytics'
 
 export default function Register({ invitation }: { invitation: { email: string } | null }) {
   const exchangeStarted = useRef(false)
@@ -47,7 +48,9 @@ export default function Register({ invitation }: { invitation: { email: string }
     e.stopPropagation()
 
     post('/register', {
-      onSuccess: () => {
+      onSuccess: (page) => {
+        // An expired invitation may render the registration page again.
+        if (page.component === 'gallery') void trackEvent('account_activated')
         reset()
       },
       preserveScroll: true,
@@ -77,7 +80,7 @@ export default function Register({ invitation }: { invitation: { email: string }
         )}
 
         {invitation ? (
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form action="/register" method="post" onSubmit={handleSubmit} className="space-y-5">
             <div>
               <label
                 htmlFor="fullName"

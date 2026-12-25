@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { trackEvent } from '../utils/analytics'
 
 export interface PreviewVideo {
@@ -60,6 +60,7 @@ export default function GalleryPreview({ videos }: GalleryPreviewProps) {
   const [query, setQuery] = useState('')
   const [region, setRegion] = useState('')
   const searchTrackedRef = useRef(false)
+  const lastSearch = useRef('')
   const playedVideosRef = useRef(new Set<string>())
 
   const filteredVideos = useMemo(() => {
@@ -77,6 +78,19 @@ export default function GalleryPreview({ videos }: GalleryPreviewProps) {
       return matchesQuery && matchesRegion
     })
   }, [query, region, videos])
+
+  // The public preview is filtered as you type. Count a settled search once.
+  useEffect(() => {
+    const term = query.trim()
+    if (!term) lastSearch.current = ''
+    if (!term || term === lastSearch.current) return
+    const timer = setTimeout(() => {
+      lastSearch.current = term
+      void trackEvent('search_started')
+      if (!filteredVideos.length) void trackEvent('search_no_results')
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [query, filteredVideos.length])
 
   return (
     <section
@@ -193,6 +207,7 @@ export default function GalleryPreview({ videos }: GalleryPreviewProps) {
                         if (playedVideosRef.current.has(video.id)) return
                         playedVideosRef.current.add(video.id)
                         void trackEvent('preview_video_play', { video_id: video.id })
+                        void trackEvent('meme_opened')
                       }}
                       className="aspect-video w-full border-b-4 border-black bg-black object-contain"
                       aria-label={`Lire ${video.title || 'Sans titre'}`}

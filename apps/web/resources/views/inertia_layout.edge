@@ -5,12 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="only light" />
     @inertiaHead()
+    <script>
+      // Private page titles can contain a person's name or a playlist title.
+      window.memebankAnalytics = function (type, payload) {
+        function cleanPath(value) {
+          return value.split(/[?#]/)[0].replace(/\/(members|playlists)\/[^/]+/, '/$1/:id')
+        }
+        if (payload.url) payload.url = cleanPath(payload.url)
+        if (payload.referrer) {
+          const referrer = cleanPath(payload.referrer)
+          payload.referrer = referrer.startsWith('http') ? referrer.split('/').slice(0, 3).join('/') : referrer
+        }
+        if (payload.name || payload.url !== '/') payload.title = 'MemeBank'
+        return payload
+      }
+    </script>
     <script
       defer
       src="https://analytics.macojaune.com/script.js"
       data-website-id="843431ff-54a3-4b20-bcd6-00d495adc690"
       data-exclude-search="true"
       data-exclude-hash="true"
+      data-before-send="memebankAnalytics"
     ></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />

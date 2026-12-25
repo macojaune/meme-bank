@@ -28,11 +28,7 @@ export default defineConfig({
     () => import('@adonisjs/redis/redis_provider'),
     () => import('@adonisjs/transmit/transmit_provider'),
   ],
-  preloads: [
-    () => import('#start/routes'),
-    () => import('#start/kernel'),
-    () => import('#start/events'),
-  ],
+  preloads: [() => import('#start/routes'), () => import('#start/kernel')],
   tests: {
     suites: [
       {

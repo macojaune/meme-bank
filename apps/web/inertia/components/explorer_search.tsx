@@ -6,7 +6,7 @@ import { MODES, SORTS, readFilters, type Filters } from '../utils/gallery'
 
 interface Props {
   filters: Filters
-  onSearch: (next: Filters) => void
+  onSearch: (next: Filters, submitted: boolean) => void
 }
 
 const historyUrl = '/api/v1/search/history'
@@ -58,7 +58,7 @@ export default function ExplorerSearch({ filters, onSearch }: Props) {
       setExpanded(false)
       toggle.current?.focus({ preventScroll: true })
     }
-    onSearch({ ...next, query: term })
+    onSearch({ ...next, query: term }, record)
   }
 
   function collapse() {

@@ -5,14 +5,13 @@ import CollectionNav from '../components/collection_nav'
 import VideoCard, { type Video } from '../components/video_card'
 import VideoModal from '../components/video_modal'
 import TokenAccess from '../components/token_access'
-import PointsToast from '../components/points_toast'
 import { deleteVideo } from '../utils/delete_video'
 import { isCollectionTab } from '../../shared/video_collection'
 
 interface DashboardProps {
   canIssueUploadToken: boolean
   auth: { user: { id: string } }
-  stats: { videos: number; views: number; likes: number; points: number }
+  stats: { videos: number; views: number; likes: number; zikak: number }
   videos: Video[]
   likedVideos: Video[]
 }
@@ -89,7 +88,7 @@ export default function Dashboard({
                   ['Vidéos', stats.videos],
                   ['Vues', stats.views],
                   ['Mentions J’aime', stats.likes],
-                  ['Points de karma', stats.points],
+                  ['ZIKAK', stats.zikak],
                 ] as const
               ).map(([label, count]) => (
                 <div key={label}>
@@ -130,7 +129,6 @@ export default function Dashboard({
         }}
         onRemixOpen={() => router.reload({ only: ['videos', 'stats'] })}
       />
-      <PointsToast userId={auth.user.id} />
     </Navigation>
   )
 }

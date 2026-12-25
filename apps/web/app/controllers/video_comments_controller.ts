@@ -1,6 +1,8 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import vine from '@vinejs/vine'
+import { recordComment, reverseModeratedGain } from '#services/zikak/ledger'
 import Comment from '#models/comment'
+import type User from '#models/user'
 import Video from '#models/video'
 import UserSetting from '#models/user_setting'
 import db from '@adonisjs/lucid/services/db'
@@ -29,12 +31,17 @@ async function commentsOpen(video: Video) {
   return settings?.allowComments !== false
 }
 
-function present(comment: Comment, userId: string) {
+function canDelete(comment: Comment, video: Video, actor: User) {
+  return comment.userId === actor.id || (actor.isAdmin === true && video.isPublished)
+}
+
+function present(comment: Comment, video: Video, actor: User) {
   return {
     id: comment.id,
     content: comment.content,
     author: comment.user?.fullName || 'Membre',
-    isMine: comment.userId === userId,
+    isMine: comment.userId === actor.id,
+    canDelete: canDelete(comment, video, actor),
   }
 }
 
@@ -52,7 +59,7 @@ export default class VideoCommentsController {
       .orderBy('id', 'desc')
       .paginate(page, 20)
     return {
-      comments: rows.all().map((row) => present(row, ctx.auth.user!.id)),
+      comments: rows.all().map((row) => present(row, video, ctx.auth.user!)),
       page,
       lastPage: rows.lastPage,
       canPost: await commentsOpen(video),
@@ -72,6 +79,7 @@ export default class VideoCommentsController {
         { videoId: current.id, userId: actorId, content },
         { client: trx }
       )
+      await recordComment(trx, current, ctx.auth.user!, created)
       await notifyMember(trx, {
         type: 'comment',
         recipientId: current.userId,
@@ -82,7 +90,7 @@ export default class VideoCommentsController {
     })
     if (!comment) return ctx.response.notFound()
     await comment.load('user', (query) => query.select('id', 'full_name'))
-    return ctx.response.created(present(comment, ctx.auth.user!.id))
+    return ctx.response.created(present(comment, video, ctx.auth.user!))
   }
 
   private async ownComment(ctx: HttpContext) {
@@ -106,11 +114,22 @@ export default class VideoCommentsController {
   }
 
   async destroy(ctx: HttpContext) {
-    const comment = await this.ownComment(ctx)
-    if (!comment) return ctx.response.notFound()
-    // Preserve other members' replies if the comment has children.
-    comment.merge({ content: '', isHidden: true })
-    await comment.save()
-    return ctx.response.noContent()
+    const actor = ctx.auth.user!
+    const removed = await db.transaction(async (client) => {
+      const video = await Video.query({ client }).where('id', ctx.params.id).forUpdate().first()
+      if (!video || !canViewVideo(video, actor.id)) return false
+      const comment = await Comment.query({ client })
+        .where({ id: ctx.params.commentId, videoId: video.id, isHidden: false })
+        .forUpdate()
+        .first()
+      if (!comment || !canDelete(comment, video, actor)) return false
+      if (comment.userId !== actor.id) {
+        await reverseModeratedGain(client, actor, 'comment', comment.id)
+      }
+      // Preserve replies and the first-comment slot, even after moderation.
+      await comment.merge({ content: '', isHidden: true }).save()
+      return true
+    })
+    return removed ? ctx.response.noContent() : ctx.response.notFound()
   }
 }

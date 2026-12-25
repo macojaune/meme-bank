@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { BaseSeeder } from '@adonisjs/lucid/seeders'
 import db from '@adonisjs/lucid/services/db'
+import { legacyFingerprint, rememberMedia, recordPublication } from '#services/zikak/ledger'
+import Video from '#models/video'
 import User from '#models/user'
 
 const previewVideos = [
@@ -112,6 +114,13 @@ export default class extends BaseSeeder {
           await trx.from('videos').where('id', video.id).update(payload)
         } else {
           await trx.table('videos').insert({ id: video.id, ...payload })
+        }
+        // Seeded files are not member contributions, even if uploaded again.
+        const stored = await Video.findOrFail(video.id, { client: trx })
+        const fingerprint = await legacyFingerprint(stored)
+        if (fingerprint) {
+          await rememberMedia(trx, stored, fingerprint, false)
+          await recordPublication(trx, stored)
         }
       }
 

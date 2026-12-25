@@ -1,4 +1,10 @@
-import { publicHome, siteName, siteDescription } from '../../shared/public_site'
+import {
+  publicHome,
+  shareImageUrl,
+  shareTitle,
+  siteName,
+  siteDescription,
+} from '../../shared/public_site'
 import { Head, Link } from '@inertiajs/react'
 import { FormEvent, useRef, useState } from 'react'
 import GalleryPreview, { type PreviewVideo } from '../components/gallery_preview'
@@ -8,7 +14,7 @@ import { submitWaitlist } from '../utils/waitlist'
 interface LeaderboardEntry {
   rank: number
   fullName: string
-  totalPoints: number
+  zikak: number
 }
 
 interface HomeProps {
@@ -85,12 +91,19 @@ export default function Home({
         <meta property="og:type" content="website" />
         <meta property="og:locale" content="fr_FR" />
         <meta property="og:site_name" content={siteName} />
-        <meta property="og:title" content="MemeBank · Les mèmes des Antilles-Guyane" />
+        <meta property="og:title" content={shareTitle} />
         <meta property="og:description" content={siteDescription} />
         <meta property="og:url" content={publicHome} />
-        <meta property="og:image" content={publicHome + 'memebank-icon.png'} />
-        <meta property="og:image:alt" content={siteName} />
-        <meta name="twitter:card" content="summary" />
+        <meta property="og:image" content={shareImageUrl} />
+        <meta property="og:image:type" content="image/png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content={shareTitle} />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={shareTitle} />
+        <meta name="twitter:description" content={siteDescription} />
+        <meta name="twitter:image" content={shareImageUrl} />
+        <meta name="twitter:image:alt" content={shareTitle} />
         <script type="application/ld+json">{JSON.stringify({
           '@context': 'https://schema.org',
           '@type': 'WebSite',
@@ -241,7 +254,7 @@ export default function Home({
                     <li key={person.rank} className="border-4 border-black bg-white p-4 shadow-neo-sm">
                       <span className="text-sm font-black">#{person.rank}</span>
                       <p className="mt-2 truncate font-black">{person.fullName}</p>
-                      <p className="mt-1 text-sm font-bold">{person.totalPoints.toLocaleString('fr-FR')} points</p>
+                      <p className="mt-1 text-sm font-bold">{person.zikak.toLocaleString('fr-FR')} ZIKAK</p>
                     </li>
                   ))}
                 </ol>
@@ -266,7 +279,18 @@ export default function Home({
             <p className="text-3xl font-black uppercase tracking-[-0.04em]">MemeBank</p>
             <div className="text-sm font-semibold text-neutral-300 sm:text-right">
               <p>Une archive culturelle en construction depuis la Guadeloupe.</p>
-              <p className="mt-1">© 2026 MemeBank</p>
+              <p className="mt-1">
+                © 2026 MemeBank ·{' '}
+                <a
+                  href="https://macojaune.com/macomisyon"
+                  data-umami-event="macomisyon_click"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-4 hover:text-[#22d3ee]"
+                >
+                  Maco’misyon
+                </a>
+              </p>
             </div>
           </div>
         </footer>

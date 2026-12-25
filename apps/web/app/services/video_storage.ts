@@ -119,6 +119,11 @@ export async function openVideoAsset(path: string, agentImport: boolean, range?:
     headers: requested ? { Range: requested[0] } : {},
     redirect: 'error',
   })
+  // Deletion can remove the file after the access check and before this read.
+  if (upstream.status === 404) {
+    await upstream.body?.cancel()
+    return null
+  }
   if (upstream.status === 416) {
     await upstream.body?.cancel()
     const { contentLength: size } = await disk.getMetaData(key)

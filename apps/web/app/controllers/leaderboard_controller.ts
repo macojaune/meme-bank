@@ -1,72 +1,41 @@
-import { HttpContext } from '@adonisjs/core/http'
-import User from '#models/user'
-import logger from '@adonisjs/core/services/logger'
+import type { HttpContext } from '@adonisjs/core/http'
+import db from '@adonisjs/lucid/services/db'
+import { leaderboard, totalZikak } from '#services/zikak/totals'
 
 export default class LeaderboardController {
-  /**
-   * Get top users by points
-   */
   async index({ request, response }: HttpContext) {
-    try {
-      const limit = request.input('limit', 20)
-      const page = request.input('page', 1)
-
-      const users = await User.query()
-        .where('totalPoints', '>', 0)
-        .orderBy('totalPoints', 'desc')
-        .orderBy('createdAt', 'asc')
-        .paginate(page, limit)
-
-      const leaderboard = users.all().map((user, index) => ({
+    const page = Number(request.input('page', 1))
+    const limit = Number(request.input('limit', 20))
+    if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(page) || page < 1) {
+      return response.badRequest()
+    }
+    const users = await db
+      .from(leaderboard().as('ranked'))
+      .orderBy('zikak', 'desc')
+      .orderBy('id')
+      .paginate(page, limit)
+    return response.ok({
+      data: users.all().map((user, index) => ({
         rank: (users.currentPage - 1) * users.perPage + index + 1,
         id: user.id,
-        fullName: user.fullName,
-        totalPoints: user.totalPoints,
-      }))
-
-      return response.ok({
-        data: leaderboard,
-        meta: users.getMeta(),
-      })
-    } catch (error) {
-      logger.error('Leaderboard error:', error)
-      return response.internalServerError({
-        error: 'Failed to fetch leaderboard',
-      })
-    }
+        fullName: user.full_name,
+        zikak: user.zikak,
+      })),
+      meta: users.getMeta(),
+    })
   }
 
-  /**
-   * Get current user's rank and stats
-   */
   async me({ auth, response }: HttpContext) {
-    try {
-      if (!auth.user) {
-        return response.unauthorized({ error: 'Authentication required' })
-      }
-
-      // Count users with more points
-      const higherRanked = await User.query()
-        .where('totalPoints', '>', auth.user.totalPoints)
-        .count('* as count')
-
-      const rank = Number(higherRanked[0].$extras.count) + 1
-
-      // Count total users with points
-      const totalUsers = await User.query().where('totalPoints', '>', 0).count('* as count')
-
-      return response.ok({
-        data: {
-          rank,
-          totalRankedUsers: Number(totalUsers[0].$extras.count),
-          totalPoints: auth.user.totalPoints,
-        },
-      })
-    } catch (error) {
-      logger.error('User stats error:', error)
-      return response.internalServerError({
-        error: 'Failed to fetch user stats',
-      })
-    }
+    if (!auth.user) return response.unauthorized({ error: 'Authentication required' })
+    const zikak = await totalZikak(auth.user.id)
+    const result = await db
+      .from(leaderboard().as('ranked'))
+      .select(
+        db.raw('count(*) filter (where zikak > ?)::int + 1 as rank, count(*)::int as total', [
+          zikak,
+        ])
+      )
+      .firstOrFail()
+    return response.ok({ data: { rank: result.rank, totalRankedUsers: result.total, zikak } })
   }
 }

@@ -138,6 +138,8 @@ test.group('Beta invitations — isolated PostgreSQL and real HTTP', (group) => 
       '1749780238747_create_users_table.ts',
       '1749802831282_create_add_reset_token_to_users_table.ts',
       '1769927084000_add_total_points_to_users.ts',
+      '1797000000489_add_user_admin.ts',
+      '1797000000493_create_zikak_ledger.ts',
     ])
       await copyFile(app.migrationsPath(filename), join(migrationDirectory, filename))
     await migrate('up')
@@ -262,6 +264,10 @@ test.group('Beta invitations — isolated PostgreSQL and real HTTP', (group) => 
     assert.equal(user.email, 'success@example.invalid')
     const authenticated7 = await User.verifyCredentials(user.email, password)
     assert.equal(authenticated7.id, user.id)
+    const gains = await db.from('zikak_ledger').where('user_id', user.id)
+    assert.lengthOf(gains, 1)
+    assert.equal(gains[0].amount, 5)
+    assert.equal(gains[0].reason, 'account_activated')
     const invitation8 = await BetaInvitation.findOrFail(issued.id)
     assert.isNotNull(invitation8.redeemedAt)
     await assert.rejects(async () => {

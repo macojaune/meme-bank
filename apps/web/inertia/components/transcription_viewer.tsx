@@ -13,7 +13,6 @@ interface Transcription {
   status: string
   confidence: number | null
   revisionNumber: number
-  pointsAwarded: number
   correctedByUserId: string | null
 }
 
@@ -119,11 +118,6 @@ export default function TranscriptionViewer({ videoId }: TranscriptionViewerProp
             {transcription.status === 'admin_validated' && '✅ Validé'}
             {transcription.status === 'imported' && 'Importée'}
           </span>
-          {transcription.pointsAwarded > 0 && (
-            <span className="text-xs px-2 py-1 bg-green-200 rounded font-bold">
-              +{transcription.pointsAwarded} pts
-            </span>
-          )}
         </div>
       </div>
 
@@ -153,7 +147,7 @@ export default function TranscriptionViewer({ videoId }: TranscriptionViewerProp
                 disabled={!editedText.trim() || !hasChanges()}
                 title={!hasChanges() ? 'Modifiez le texte pour soumettre une correction' : ''}
               >
-                Soumettre (+10 pts)
+                Soumettre
               </button>
               <button
                 type="button"
@@ -187,7 +181,7 @@ export default function TranscriptionViewer({ videoId }: TranscriptionViewerProp
                 onClick={() => setIsEditing(true)}
                 className="btn-neo text-xs px-3 py-1"
               >
-                ✏️ Corriger (+10 pts)
+                ✏️ Corriger
               </button>
             </div>
           </>

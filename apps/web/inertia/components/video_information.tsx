@@ -16,7 +16,6 @@ interface Transcription {
   status: string
   confidence: number | null
   revisionNumber: number
-  pointsAwarded: number
   canAdd: boolean
 }
 
@@ -195,11 +194,6 @@ function TranscriptionSection({
             <span className="px-2 py-1 bg-[#95edf1] text-black text-xs font-bold uppercase">
               {transcription.language}
             </span>
-            {transcription.pointsAwarded > 0 && (
-              <span className="px-2 py-1 bg-green-400 text-black text-xs font-bold uppercase border-2 border-black">
-                +{transcription.pointsAwarded} PTS
-              </span>
-            )}
           </div>
         )}
       </div>
@@ -246,7 +240,7 @@ function TranscriptionSection({
               className="viewer-action viewer-remix"
             >
               <Check size={16} aria-hidden />
-              {saving ? 'Enregistrement…' : creating ? 'Enregistrer' : 'Soumettre (+10 pts)'}
+              {saving ? 'Enregistrement…' : creating ? 'Enregistrer' : 'Soumettre'}
             </Button>
             <Button type="button" onClick={cancel} disabled={saving} className="viewer-action">
               {conflict ? 'Voir la version enregistrée' : 'Annuler'}
@@ -277,7 +271,7 @@ function TranscriptionSection({
                 className="viewer-action"
               >
                 <Pencil size={16} aria-hidden />
-                CORRIGER (+10 PTS)
+                CORRIGER
               </Button>
             </div>
           </>
